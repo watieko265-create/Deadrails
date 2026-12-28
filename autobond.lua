@@ -1,23 +1,19 @@
 --[[
-    DEAD RAILS - AUTO FARM BOND ULTIMATE VISUAL
-    - Visual Fly (Anchored, anti rubberband)
-    - Kill Banker / Captain / Werewolf pakai Vampire Knife (ada animasi & suara)
-    - Loot kode/kunci
-    - Tembus & sisir brankas/depot untuk ambil Bond
-    - Pickup Remote + ProximityPrompt + C_ActivateObject + ECS fallback
-    - Vampire Sun Shield + Auto Snake Oil
-    - Instant Extract agar Bond tersimpan
+    DEAD RAILS - AUTO FARM BOND & KEY (SMOOTH VISUAL FINAL)
+    Fokus: Ambil Bond + Kode/Kunci, Gerakan Halus, Tidak Freeze, Combat Terlihat
 ]]
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
 local TeleportService = game:GetService("TeleportService")
 local HttpService = game:GetService("HttpService")
 local Lighting = game:GetService("Lighting")
 local CoreGui = game:GetService("CoreGui")
 local LocalPlayer = Players.LocalPlayer
 
+-- Cek Lobi
 if workspace:FindFirstChild("TeleportZones") or workspace:FindFirstChild("BondProductOptions") then
     warn("[AutoBond] Masih di lobi! Tekan MAIN dulu.")
     return
@@ -25,22 +21,28 @@ end
 
 -- ===================== KONFIGURASI =====================
 local Config = {
-    ZStart = 30000,
-    ZEnd = -80000,
-    SweepStep = 1200,
-    SweepWait = 0.75,
+    SweepStartZ = 30000,
+    SweepEndZ = -80000,
+    SweepStep = 1500,
+    SweepWait = 0.55,
     SweepY = 55,
 
-    FlyDuration = 0.22,
-    StopDistance = 3.8,
-    StopHeight = 2.2,
+    FlyDurationBase = 0.22, -- durasi terbang halus per jarak
+    FlyMaxTime = 0.45,
 
-    AttackTries = 20,
-    AttackInterval = 0.15,
-    ExtraDamage = 55, -- damage bantuan agar tidak terlalu lama, tapi tetap terlihat berkelahi
+    ScanRadius = 220,
+    AttackSwings = 7,
+    AttackInterval = 0.22,
+    AssistDamage = 28, -- damage bantuan kecil supaya perang terlihat, bukan one-shot
 
     TargetKeywords = {
-        "captain", "prescott", "banker", "werewolf", "outlaw", "sheriff", "general", "boss"
+        "banker", "captain", "prescott", "werewolf",
+        "outlaw", "sheriff", "general", "boss", "zombie"
+    },
+
+    LootKeywords = {
+        "bond", "code", "combo", "key", "vault",
+        "safe", "depot", "chest", "note", "password", "goldbar"
     },
 
     WeaponPriority = {
@@ -52,40 +54,35 @@ local Config = {
 
     DayStart = 6,
     DayEnd = 18,
-    ShieldPercent = 0.85,
-    CriticalPercent = 0.65,
+    ShieldHP = 0.85,
+    CriticalHP = 0.6,
 
     ExtractZ = -79000,
 }
 
--- ===================== REMOTE SETUP =====================
+-- ===================== REMOTES =====================
 local PickupRemote = ReplicatedStorage:FindFirstChild("Pickup", true)
-
 local ActivateRemote
 pcall(function()
-    ActivateRemote = ReplicatedStorage:WaitForChild("Shared", 5)
-        :WaitForChild("Network", 5)
-        :WaitForChild("RemotePromise", 5)
-        :WaitForChild("Remotes", 5)
-        :WaitForChild("C_ActivateObject", 5)
+    ActivateRemote = ReplicatedStorage:WaitForChild("Shared", 4)
+        :WaitForChild("Network", 4)
+        :WaitForChild("RemotePromise", 4)
+        :WaitForChild("Remotes", 4)
+        :WaitForChild("C_ActivateObject", 4)
 end)
-
-local ECS = {}
-pcall(function()
-    ECS.world = require(ReplicatedStorage.Shared.Universe.ECS.world)
-    ECS.comps = require(ReplicatedStorage.Shared.Universe.ECS.components)
-    ECS.replicator = require(ReplicatedStorage.Client.Universe.Replication.clientReplicator)
-    ECS.Remotes = require(ReplicatedStorage.Shared.Universe.Remotes)
-    ECS.Event = ReplicatedStorage.Shared.Universe.Network.RemoteEvent.Actionable
-end)
+local InteractRemote = ReplicatedStorage:FindFirstChild("Interact", true)
+    or ReplicatedStorage:FindFirstChild("C_Interact", true)
 
 -- ===================== STATE =====================
-local isRunning = false
-local isSweeping = false
+local running = false
+local sweeping = false
 local validBonds = 0
-local deadTargets = {}
-local processedBonds = setmetatable({}, {__mode = "k"})
+local validKeys = 0
+local killedTargets = 0
+local processed = setmetatable({}, {__mode = "k"})
 local logs = {"Siap. Klik MULAI."}
+
+local uiRefs = {}
 
 local function log(msg)
     print("[AutoBond]", msg)
@@ -111,34 +108,57 @@ local function setNoclip(state)
     end
 end
 
--- ===================== VISUAL FLY (ANTI RUBBERBAND) =====================
-local function flyToPosition(targetPos, duration)
+local function stopMovement(char, hrp, hum)
+    if hrp then
+        hrp.Anchored = false
+        hrp.Velocity = Vector3.zero
+        hrp.RotVelocity = Vector3.zero
+    end
+    if hum then
+        hum.PlatformStand = false
+        hum.Sit = false
+    end
+end
+
+-- ===================== GERAKAN HALUS =====================
+local function smoothFlyTo(targetPos, durationOverride)
     local char, hrp, hum = getChar()
     if not char or not hrp then return false end
 
+    stopMovement(char, hrp, hum)
     setNoclip(true)
-    hrp.Anchored = true
-    if hum then hum.PlatformStand = true end
 
+    local startPos = hrp.Position
+    local dist = (targetPos - startPos).Magnitude
+    if dist < 1 then return true end
+
+    local duration = durationOverride or math.clamp(dist / 4500, 0.12, Config.FlyMaxTime)
     local look = CFrame.lookAt(targetPos, targetPos + Vector3.new(0, 0, -1))
     local targetCF = CFrame.new(targetPos) * (look - look.Position)
 
-    local tween = TweenService:Create(
-        hrp,
-        TweenInfo.new(duration or Config.FlyDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-        {CFrame = targetCF}
-    )
-    tween:Play()
-    tween.Completed:Wait()
+    local startTime = os.clock()
+    while os.clock() - startTime < duration do
+        if not running and not sweeping then break end
+        local c, r, h = getChar()
+        if not c or not r then break end
 
-    hrp.Anchored = false
-    if hum then hum.PlatformStand = false end
-    task.wait(0.08)
+        local alpha = math.clamp((os.clock() - startTime) / duration, 0, 1)
+        -- easing out quad
+        local eased = 1 - (1 - alpha) * (1 - alpha)
+        r.CFrame = r.CFrame:Lerp(targetCF, math.clamp(eased * 0.45 + 0.12, 0, 1))
+        task.wait(RunService.Heartbeat:Wait())
+    end
+
+    local c, r, h = getChar()
+    if r then
+        r.CFrame = targetCF
+        stopMovement(c, r, h)
+    end
     return true
 end
 
--- ===================== AUTO EQUIP VAMPIRE KNIFE =====================
-local function equipBestWeapon()
+-- ===================== EQUIP SENJATA =====================
+local function equipWeapon()
     local char, _, hum = getChar()
     if not char or not hum then return nil end
 
@@ -152,13 +172,13 @@ local function equipBestWeapon()
 
     local containers = {char, LocalPlayer:FindFirstChild("Backpack")}
     for _, kw in ipairs(Config.WeaponPriority) do
-        for _, container in ipairs(containers) do
-            if container then
-                for _, item in ipairs(container:GetChildren()) do
+        for _, cont in ipairs(containers) do
+            if cont then
+                for _, item in ipairs(cont:GetChildren()) do
                     if item:IsA("Tool") and item.Name:lower():find(kw) then
                         if item.Parent ~= char then
                             pcall(function() hum:EquipTool(item) end)
-                            task.wait(0.15)
+                            task.wait(0.1)
                         end
                         if item.Parent == char then return item end
                     end
@@ -167,14 +187,14 @@ local function equipBestWeapon()
         end
     end
 
-    -- Fallback tool apa saja
-    for _, container in ipairs(containers) do
-        if container then
-            for _, item in ipairs(container:GetChildren()) do
+    -- fallback tool apa saja
+    for _, cont in ipairs(containers) do
+        if cont then
+            for _, item in ipairs(cont:GetChildren()) do
                 if item:IsA("Tool") then
                     if item.Parent ~= char then
                         pcall(function() hum:EquipTool(item) end)
-                        task.wait(0.15)
+                        task.wait(0.1)
                     end
                     return item
                 end
@@ -184,24 +204,23 @@ local function equipBestWeapon()
     return nil
 end
 
--- ===================== AUTO HEAL / SNAKE OIL =====================
-local function tryUseHeal()
+-- ===================== HEAL SNAKE OIL =====================
+local function useHealItem()
     local char, _, hum = getChar()
     if not char or not hum then return false end
-
-    for _, container in ipairs({char, LocalPlayer:FindFirstChild("Backpack")}) do
-        if container then
-            for _, item in ipairs(container:GetChildren()) do
+    for _, cont in ipairs({char, LocalPlayer:FindFirstChild("Backpack")}) do
+        if cont then
+            for _, item in ipairs(cont:GetChildren()) do
                 if item:IsA("Tool") then
                     local nm = item.Name:lower()
                     for _, kw in ipairs(Config.HealKeywords) do
                         if nm:find(kw) then
                             if item.Parent ~= char then
                                 pcall(function() hum:EquipTool(item) end)
-                                task.wait(0.12)
+                                task.wait(0.1)
                             end
                             pcall(function() item:Activate() end)
-                            task.wait(0.12)
+                            task.wait(0.1)
                             return true
                         end
                     end
@@ -212,260 +231,270 @@ local function tryUseHeal()
     return false
 end
 
--- ===================== COLLECT BOND FISIK =====================
-local function tryTakeBond(bond)
+-- ===================== ESP =====================
+local function addHighlight(obj, color)
+    if not uiRefs.espToggle or not uiRefs.espToggle.Value then return end
+    if obj:FindFirstChild("AutoBondESP") then return end
+    local part = obj:IsA("BasePart") and obj or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+    if not part then return end
+    local hl = Instance.new("Highlight")
+    hl.Name = "AutoBondESP"
+    hl.Adornee = obj
+    hl.FillColor = color or Color3.fromRGB(255, 215, 0)
+    hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+    hl.FillTransparency = 0.6
+    hl.Parent = obj
+end
+
+-- ===================== AMBIL BOND / KODE / KUNCI =====================
+local function isLootObject(obj)
+    local nm = obj.Name:lower()
+    for _, kw in ipairs(Config.LootKeywords) do
+        if nm:find(kw) then return true, kw end
+    end
+    -- cek prompt action text juga
+    local prompt = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
+    if prompt then
+        local act = (prompt.ActionText or ""):lower()
+        local objText = (prompt.ObjectText or ""):lower()
+        if act:find("pick") or act:find("ambil") or act:find("collect") or act:find("open") or act:find("buka")
+           or objText:find("bond") or objText:find("key") or objText:find("code") then
+            return true, "prompt"
+        end
+    end
+    return false, nil
+end
+
+local function tryPickupObject(obj)
     local char, hrp = getChar()
     if not char or not hrp then return false end
 
-    local pos = bond:IsA("Model") and bond:GetPivot().Position or bond.Position
-    flyToPosition(pos + Vector3.new(0, 2.5, 0), 0.2)
+    local pos
+    if obj:IsA("Model") then
+        local ok, pivot = pcall(function() return obj:GetPivot().Position end)
+        pos = ok and pivot or (obj.PrimaryPart and obj.PrimaryPart.Position)
+    elseif obj:IsA("BasePart") then
+        pos = obj.Position
+    end
+    if not pos then return false end
+
+    -- Hampiri objek secara halus (berhenti 2.5 stud di atasnya)
+    smoothFlyTo(pos + Vector3.new(0, 2.5, 0), 0.22)
     task.wait(0.12)
 
-    -- 1. Pickup Remote (kunci dari kode lama kamu)
-    if PickupRemote then
-        pcall(function() PickupRemote:FireServer(bond) end)
-    end
-
-    -- 2. C_ActivateObject
-    if ActivateRemote then
-        pcall(function() ActivateRemote:FireServer(bond) end)
-    end
-
-    -- 3. ProximityPrompt fisik
-    local prompt = bond:FindFirstChildWhichIsA("ProximityPrompt", true)
+    -- Jalur 1: ProximityPrompt
+    local prompt = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
     if prompt then
-        pcall(function() fireproximityprompt(prompt) end)
+        pcall(function() fireproximityprompt(prompt, 1) end)
     end
 
-    task.wait(0.22)
-
-    -- 4. Fallback ECS Store jika masih ada
-    if bond:IsDescendantOf(workspace) and ECS.world then
-        pcall(function()
-            for id = 1, 100000 do
-                if ECS.world:has(id, ECS.comps.Storable) and ECS.world:get(id, ECS.comps.ObjectId) == "bond" then
-                    local sr = ECS.replicator:get_server_entity(id)
-                    if sr then
-                        ECS.Remotes.Store:FireServer(sr)
-                        ECS.Remotes.Store:FireServer()
-                        ECS.Event:FireServer(sr)
-                    end
-                end
-            end
-        end)
-        task.wait(0.2)
+    -- Jalur 2: Pickup Remote (kode lama kamu)
+    if PickupRemote then
+        pcall(function() PickupRemote:FireServer(obj) end)
+        if obj.Parent then pcall(function() PickupRemote:FireServer(obj.Parent) end) end
     end
 
-    return not bond:IsDescendantOf(workspace) or bond.Parent == nil
+    -- Jalur 3: C_ActivateObject
+    if ActivateRemote then
+        pcall(function() ActivateRemote:FireServer(obj) end)
+    end
+
+    -- Jalur 4: Interact
+    if InteractRemote then
+        pcall(function() InteractRemote:FireServer(obj) end)
+    end
+
+    task.wait(0.18)
+
+    -- Cek apakah objek hilang / prompt mati
+    local gone = (obj.Parent == nil) or (not obj:IsDescendantOf(workspace))
+    local promptGone = prompt and (prompt.Enabled == false or prompt.Parent == nil)
+    return gone or promptGone
 end
 
-local function scanAndCollectBonds()
+local function lootNearby()
+    if uiRefs.lootToggle and not uiRefs.lootToggle.Value then return end
+    local char, hrp = getChar()
+    if not char or not hrp then return end
+
     local roots = {workspace}
     local rt = workspace:FindFirstChild("RuntimeItems")
     if rt then table.insert(roots, rt) end
 
+    local candidates = {}
     for _, root in ipairs(roots) do
         for _, obj in ipairs(root:GetDescendants()) do
-            if not isRunning then return end
-            if processedBonds[obj] then continue end
+            if processed[obj] then continue end
             if not (obj:IsA("Model") or obj:IsA("BasePart")) then continue end
 
-            local nm = obj.Name:lower()
-            if nm:find("bond") then
-                processedBonds[obj] = true
-                log("💎 Bond ditemukan: " .. obj.Name)
-                local ok = tryTakeBond(obj)
-                if ok then
-                    validBonds = validBonds + 1
-                    log("✅ BOND MASUK! Total: " .. validBonds)
+            local ok, kw = isLootObject(obj)
+            if ok then
+                local pos
+                if obj:IsA("Model") then
+                    local s, p = pcall(function() return obj:GetPivot().Position end)
+                    pos = s and p or (obj.PrimaryPart and obj.PrimaryPart.Position)
                 else
-                    log("⚠️ Bond gagal diambil (mungkin terkunci)")
+                    pos = obj.Position
                 end
-            end
-        end
-    end
-end
-
--- ===================== LOOT KODE / KUNCI =====================
-local function lootKeysAndCodes()
-    local char, hrp = getChar()
-    if not char or not hrp then return end
-
-    local roots = {workspace}
-    local rt = workspace:FindFirstChild("RuntimeItems")
-    if rt then table.insert(roots, rt) end
-
-    for _, root in ipairs(roots) do
-        for _, obj in ipairs(root:GetDescendants()) do
-            if processedBonds[obj] then continue end
-            if not (obj:IsA("Model") or obj:IsA("BasePart")) then continue end
-
-            local nm = obj.Name:lower()
-            if nm:find("code") or nm:find("combo") or nm:find("key") or nm:find("note") or nm:find("vault") or nm:find("depot") then
-                local pos = (obj:IsA("Model") and obj:GetPivot().Position or obj.Position)
-                if (pos - hrp.Position).Magnitude <= 150 then
-                    processedBonds[obj] = true
-                    log("🔑 Ambil kode/kunci: " .. obj.Name)
-                    flyToPosition(pos + Vector3.new(0, 2.5, 0), 0.2)
-                    task.wait(0.12)
-
-                    local prompt = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
-                    if prompt then pcall(function() fireproximityprompt(prompt) end) end
-                    if PickupRemote then pcall(function() PickupRemote:FireServer(obj) end) end
-                    if ActivateRemote then pcall(function() ActivateRemote:FireServer(obj) end) end
-                    task.wait(0.2)
-                end
-            end
-        end
-    end
-end
-
--- ===================== HUNT TARGET (PERANG VISUAL) =====================
-local function huntTarget(model)
-    local char, hrp = getChar()
-    if not char or not hrp then return end
-
-    local hum = model:FindFirstChildOfClass("Humanoid")
-    local targetHRP = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
-    if not hum or not targetHRP or hum.Health <= 0 then return end
-
-    deadTargets[model] = true
-    log("🎯 Target: " .. model.Name)
-
-    -- Terbang ke depan target, bukan ke dalam tubuhnya
-    local dir = (hrp.Position - targetHRP.Position)
-    if dir.Magnitude < 0.1 then dir = Vector3.new(0, 0, 1) end
-    dir = dir.Unit
-
-    local stopPos = targetHRP.Position + dir * Config.StopDistance + Vector3.new(0, Config.StopHeight, 0)
-    flyToPosition(stopPos, Config.FlyDuration)
-    task.wait(0.12)
-
-    -- Equip Vampire Knife
-    local tool = equipBestWeapon()
-    if tool then
-        log("🗡️ Pakai: " .. tool.Name)
-    else
-        log("👊 Tanpa senjata, pakai damage bantuan")
-    end
-
-    -- Serang berulang sambil menghadap target (memunculkan suara & animasi)
-    for i = 1, Config.AttackTries do
-        if not isRunning then break end
-        if not model.Parent or hum.Health <= 0 then break end
-
-        local myChar, myHRP = getChar()
-        local th = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
-        if not myChar or not myHRP or not th then break end
-
-        -- Menghadap target
-        myHRP.CFrame = CFrame.lookAt(
-            myHRP.Position,
-            Vector3.new(th.Position.X, myHRP.Position.Y, th.Position.Z)
-        )
-
-        if tool and tool.Parent == myChar then
-            pcall(function() tool:Activate() end)
-        else
-            tool = equipBestWeapon()
-            if tool then pcall(function() tool:Activate() end) end
-        end
-
-        pcall(function() hum:TakeDamage(Config.ExtraDamage) end)
-        task.wait(Config.AttackInterval)
-    end
-
-    log("💀 Selesai: " .. model.Name)
-    task.wait(0.25)
-
-    -- Ambil kode/kunci yang jatuh
-    lootKeysAndCodes()
-
-    -- Setelah dapat kode/kunci, langsung sisir Bond di sekitar (termasuk dalam brankas)
-    scanAndCollectBonds()
-end
-
--- ===================== GLOBAL SWEEP =====================
-local function globalSweep()
-    if isSweeping then return end
-    isSweeping = true
-    setNoclip(true)
-
-    for z = Config.ZStart, Config.ZEnd, -Config.SweepStep do
-        if not isRunning then break end
-
-        local char, hrp = getChar()
-        if not char or not hrp then break end
-
-        -- Teleport jauh dengan anchor sementara agar tidak rubberband
-        hrp.Anchored = true
-        hrp.CFrame = CFrame.new(0, Config.SweepY, z)
-        task.wait(Config.SweepWait)
-        hrp.Anchored = false
-
-        -- 1. Scan NPC target
-        for _, obj in ipairs(workspace:GetDescendants()) do
-            if not isRunning then break end
-            if obj:IsA("Model") and obj ~= char and not deadTargets[obj] then
-                local hum = obj:FindFirstChildOfClass("Humanoid")
-                if hum and hum.Health > 0 then
-                    local nm = obj.Name:lower()
-                    for _, kw in ipairs(Config.TargetKeywords) do
-                        if nm:find(kw) then
-                            huntTarget(obj)
-                            break
-                        end
+                if pos then
+                    local dist = (pos - hrp.Position).Magnitude
+                    if dist <= Config.ScanRadius then
+                        table.insert(candidates, {obj = obj, pos = pos, dist = dist, kw = kw})
+                        addHighlight(obj, kw == "bond" and Color3.fromRGB(255, 215, 0) or Color3.fromRGB(0, 200, 255))
                     end
                 end
             end
         end
-
-        -- 2. Scan & ambil Bond
-        scanAndCollectBonds()
-
-        local pct = math.clamp(math.floor(((Config.ZStart - z) / (Config.ZStart - Config.ZEnd)) * 100), 0, 100)
-        log("🔍 Sweep " .. pct .. "% | Z=" .. z .. " | Bond: " .. validBonds)
     end
 
-    setNoclip(false)
-    isSweeping = false
+    table.sort(candidates, function(a, b) return a.dist < b.dist end)
+
+    for _, data in ipairs(candidates) do
+        if not running then break end
+        local obj = data.obj
+        if processed[obj] then continue end
+        processed[obj] = true
+
+        local isBond = data.kw == "bond" or obj.Name:lower():find("bond")
+        log((isBond and "💎 " or "🔑 ") .. "Ambil: " .. obj.Name)
+
+        local ok = tryPickupObject(obj)
+        if ok then
+            if isBond then
+                validBonds = validBonds + 1
+                log("✅ BOND MASUK! Total: " .. validBonds)
+            else
+                validKeys = validKeys + 1
+                log("✅ Dapat Kode/Kunci: " .. obj.Name .. " (" .. validKeys .. ")")
+            end
+        else
+            -- retry sekali lagi jika masih ada
+            if obj.Parent and obj:IsDescendantOf(workspace) then
+                task.wait(0.15)
+                if tryPickupObject(obj) then
+                    if isBond then
+                        validBonds = validBonds + 1
+                        log("✅ BOND MASUK (retry)! Total: " .. validBonds)
+                    else
+                        validKeys = validKeys + 1
+                        log("✅ Dapat Kode/Kunci (retry): " .. obj.Name)
+                    end
+                else
+                    log("⚠️ Gagal ambil: " .. obj.Name)
+                end
+            end
+        end
+        task.wait(0.1)
+    end
+end
+
+-- ===================== SERANG TARGET =====================
+local function isTargetModel(model)
+    local nm = model.Name:lower()
+    for _, kw in ipairs(Config.TargetKeywords) do
+        if nm:find(kw) then return true end
+    end
+    return false
+end
+
+local function huntNearbyTargets()
+    if uiRefs.huntToggle and not uiRefs.huntToggle.Value then return end
+    local char, hrp = getChar()
+    if not char or not hrp then return end
+
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if not running then break end
+        if processed[obj] then continue end
+        if not obj:IsA("Model") or obj == char then continue end
+        if not isTargetModel(obj) then continue end
+
+        local hum = obj:FindFirstChildOfClass("Humanoid")
+        local th = obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart
+        if not hum or not th or hum.Health <= 0 then continue end
+
+        local dist = (th.Position - hrp.Position).Magnitude
+        if dist > Config.ScanRadius then continue end
+
+        processed[obj] = true
+        addHighlight(obj, Color3.fromRGB(255, 60, 60))
+        log("🎯 Lawan: " .. obj.Name)
+
+        -- Posisi berdiri di depan target
+        local dir = (hrp.Position - th.Position)
+        if dir.Magnitude < 0.5 then dir = Vector3.new(0, 0, 5) end
+        dir = dir.Unit
+        local standPos = th.Position + dir * 4.2 + Vector3.new(0, 2.2, 0)
+        smoothFlyTo(standPos, 0.25)
+        task.wait(0.1)
+
+        local tool = equipWeapon()
+        if tool then log("🗡️ Senjata: " .. tool.Name) end
+
+        -- Ayun senjata berkala (biar animasi + suara perang kelihatan)
+        for i = 1, Config.AttackSwings do
+            if not running or not obj.Parent or hum.Health <= 0 then break end
+            local c, r = getChar()
+            local tPart = obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart
+            if not c or not r or not tPart then break end
+
+            -- Menghadap target
+            r.CFrame = CFrame.lookAt(
+                r.Position,
+                Vector3.new(tPart.Position.X, r.Position.Y, tPart.Position.Z)
+            )
+
+            if tool and tool.Parent == c then
+                pcall(function() tool:Activate() end)
+            else
+                tool = equipWeapon()
+                if tool then pcall(function() tool:Activate() end) end
+            end
+
+            -- Damage bantuan kecil supaya pertarungan tidak terlalu lama tapi tetap terlihat
+            pcall(function() hum:TakeDamage(Config.AssistDamage) end)
+            task.wait(Config.AttackInterval)
+        end
+
+        if hum.Health <= 0 or not obj.Parent then
+            killedTargets = killedTargets + 1
+            log("💀 Target selesai: " .. obj.Name .. " (" .. killedTargets .. ")")
+        end
+
+        task.wait(0.2)
+        -- Langsung ambil drop kode/kunci/bond di sekitar target
+        lootNearby()
+    end
 end
 
 -- ===================== SUN SHIELD VAMPIR =====================
-local function isExposedToSun()
+local function isUnderSun()
     local char, hrp = getChar()
     if not char or not hrp then return false end
     local params = RaycastParams.new()
     params.FilterDescendantsInstances = {char}
     params.FilterType = Enum.RaycastFilterType.Exclude
-    local hit = workspace:Raycast(hrp.Position, Vector3.new(0, 35, 0), params)
-    return hit == nil -- jika tidak ada atap di atas = kena matahari
+    return workspace:Raycast(hrp.Position, Vector3.new(0, 40, 0), params) == nil
 end
 
 task.spawn(function()
     while true do
-        if isRunning then
+        if running and uiRefs.shieldToggle and uiRefs.shieldToggle.Value then
             local char, hrp, hum = getChar()
             if char and hum then
-                local clock = Lighting.ClockTime
-                local isDay = clock >= Config.DayStart and clock <= Config.DayEnd
-                local hpRatio = hum.Health / math.max(1, hum.MaxHealth)
-
-                if isDay and isExposedToSun() and hpRatio < Config.ShieldPercent then
-                    if tryUseHeal() then
-                        log("🧪 Snake Oil diminum!")
-                    end
-
-                    if hpRatio < Config.CriticalPercent then
+                local isDay = Lighting.ClockTime >= Config.DayStart and Lighting.ClockTime <= Config.DayEnd
+                local ratio = hum.Health / math.max(1, hum.MaxHealth)
+                if isDay and isUnderSun() and ratio < Config.ShieldHP then
+                    if useHealItem() then log("🧪 Minum Snake Oil") end
+                    if ratio < Config.CriticalHP then
                         local train = workspace:FindFirstChild("Train") or workspace:FindFirstChild("Locomotive")
                         if train then
-                            flyToPosition(train:GetPivot().Position + Vector3.new(0, 5, 0), 0.3)
-                            log("🛡️ Vampire Shield: Berteduh di kereta")
+                            smoothFlyTo(train:GetPivot().Position + Vector3.new(0, 5, 0), 0.3)
+                            log("🛡️ Berteduh di kereta")
                         else
-                            for _, obj in ipairs(workspace:GetDescendants()) do
-                                if obj:IsA("Model") and (obj.Name:lower():find("house") or obj.Name:lower():find("building")) then
-                                    flyToPosition(obj:GetPivot().Position, 0.3)
-                                    log("🛡️ Vampire Shield: Berteduh di bangunan")
+                            for _, b in ipairs(workspace:GetDescendants()) do
+                                if b:IsA("Model") and (b.Name:lower():find("house") or b.Name:lower():find("building")) then
+                                    smoothFlyTo(b:GetPivot().Position, 0.3)
+                                    log("🛡️ Berteduh di bangunan")
                                     break
                                 end
                             end
@@ -478,61 +507,83 @@ task.spawn(function()
     end
 end)
 
--- ===================== INSTANT EXTRACT =====================
-local function instantExtract()
-    isRunning = false
-    isSweeping = false
+-- ===================== SWEEP GLOBAL =====================
+local function startCycle()
+    if sweeping then return end
+    sweeping = true
     setNoclip(true)
 
-    local char, hrp = getChar()
-    if not char or not hrp then return end
+    for z = Config.SweepStartZ, Config.SweepEndZ, -Config.SweepStep do
+        if not running then break end
+        local char, hrp = getChar()
+        if not char or not hrp then break end
 
-    log("⚡ Extract Now...")
+        -- Pindah titik streaming dengan halus (bukan anchor mendadak)
+        smoothFlyTo(Vector3.new(0, Config.SweepY, z), 0.3)
+        task.wait(Config.SweepWait)
 
-    local finishCF = CFrame.new(0, 20, Config.ExtractZ)
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj:IsA("BasePart") then
-            local n = obj.Name:lower()
-            if n:find("finish") or n:find("mexico") or n:find("endzone") or n:find("extraction") then
-                finishCF = obj.CFrame + Vector3.new(0, 5, 0)
-                break
-            end
-        end
+        -- 1. Serang target (Banker/Captain/Werewolf/Outlaw)
+        huntNearbyTargets()
+
+        -- 2. Ambil Bond + Kode/Kunci
+        lootNearby()
+
+        local pct = math.clamp(math.floor(((Config.SweepStartZ - z) / (Config.SweepStartZ - Config.SweepEndZ)) * 100), 0, 100)
+        log("🔍 " .. pct .. "% | Z=" .. z .. " | Bond:" .. validBonds .. " | Key:" .. validKeys)
     end
 
-    -- Pindahkan kereta dan karakter ke finish
-    for _, obj in ipairs(workspace:GetChildren()) do
-        if obj:IsA("Model") then
-            local n = obj.Name:lower()
-            if n:find("train") or n:find("locomotive") then
-                pcall(function() obj:PivotTo(finishCF) end)
-                break
-            end
-        end
-    end
-
-    hrp.Anchored = true
-    hrp.CFrame = finishCF
-    task.wait(1)
-    hrp.Anchored = false
-
-    -- Trigger prompt finish jika ada
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj:IsA("BasePart") then
-            local n = obj.Name:lower()
-            if n:find("finish") or n:find("mexico") or n:find("endzone") then
-                local prompt = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
-                if prompt then pcall(function() fireproximityprompt(prompt) end) end
-            end
-        end
-    end
-
-    log("🏁 Sampai di finish. Tunggu layar kemenangan/lobi agar Bond tersimpan.")
+    setNoclip(false)
+    sweeping = false
 end
 
--- ===================== SERVER HOP =====================
+-- ===================== EXTRACT & HOP =====================
+local function instantExtract()
+    running = false
+    sweeping = false
+    setNoclip(true)
+    log("⚡ Extract Now...")
+
+    local char, hrp = getChar()
+    if char and hrp then
+        local finishCF = CFrame.new(0, 20, Config.ExtractZ)
+        for _, obj in ipairs(workspace:GetDescendants()) do
+            if obj:IsA("BasePart") then
+                local n = obj.Name:lower()
+                if n:find("finish") or n:find("mexico") or n:find("endzone") or n:find("extraction") then
+                    finishCF = obj.CFrame + Vector3.new(0, 5, 0)
+                    break
+                end
+            end
+        end
+
+        for _, obj in ipairs(workspace:GetChildren()) do
+            if obj:IsA("Model") then
+                local n = obj.Name:lower()
+                if n:find("train") or n:find("locomotive") then
+                    pcall(function() obj:PivotTo(finishCF) end)
+                    break
+                end
+            end
+        end
+
+        smoothFlyTo(finishCF.Position, 0.4)
+        task.wait(0.5)
+
+        for _, obj in ipairs(workspace:GetDescendants()) do
+            if obj:IsA("BasePart") then
+                local n = obj.Name:lower()
+                if n:find("finish") or n:find("mexico") or n:find("endzone") then
+                    local prompt = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
+                    if prompt then pcall(function() fireproximityprompt(prompt) end) end
+                end
+            end
+        end
+        log("🏁 Sampai finish. Tunggu layar selesai agar Bond tersimpan.")
+    end
+end
+
 local function serverHop()
-    isRunning = false
+    running = false
     log("🌐 Server Hop...")
     pcall(function()
         local url = "https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100"
@@ -547,136 +598,231 @@ local function serverHop()
     end)
 end
 
--- ===================== UI =====================
-local oldUI = CoreGui:FindFirstChild("AutoBondUltimateUI")
-if oldUI then oldUI:Destroy() end
+-- ===================== UI MODERN =====================
+local old = CoreGui:FindFirstChild("AutoBondModernUI")
+if old then old:Destroy() end
 
 local gui = Instance.new("ScreenGui")
-gui.Name = "AutoBondUltimateUI"
+gui.Name = "AutoBondModernUI"
 gui.ResetOnSpawn = false
 gui.Parent = CoreGui
 
-local frame = Instance.new("Frame")
-frame.Size = UDim2.new(0, 360, 0, 255)
-frame.Position = UDim2.new(0.5, -180, 0.5, -128)
-frame.BackgroundColor3 = Color3.fromRGB(18, 18, 28)
-frame.BorderSizePixel = 2
-frame.BorderColor3 = Color3.fromRGB(90, 90, 150)
-frame.Parent = gui
-Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 12)
+local main = Instance.new("Frame")
+main.Size = UDim2.new(0, 360, 0, 310)
+main.Position = UDim2.new(0.5, -180, 0.5, -155)
+main.BackgroundColor3 = Color3.fromRGB(16, 16, 24)
+main.BorderSizePixel = 0
+main.Parent = gui
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 12)
 
-local title = Instance.new("TextLabel", frame)
-title.Size = UDim2.new(1, 0, 0, 34)
-title.Position = UDim2.new(0, 0, 0, 4)
+local stroke = Instance.new("UIStroke", main)
+stroke.Color = Color3.fromRGB(80, 100, 180)
+stroke.Thickness = 1.5
+
+local header = Instance.new("Frame")
+header.Size = UDim2.new(1, 0, 0, 36)
+header.BackgroundTransparency = 1
+header.Parent = main
+
+local title = Instance.new("TextLabel", header)
+title.Size = UDim2.new(1, -70, 1, 0)
+title.Position = UDim2.new(0, 12, 0, 0)
 title.BackgroundTransparency = 1
-title.Text = "AUTO FARM BOND - ULTIMATE VISUAL"
+title.Text = "AUTO BOND - SMOOTH VISUAL"
 title.TextColor3 = Color3.fromRGB(255, 255, 255)
-title.TextSize = 15
+title.TextSize = 14
 title.Font = Enum.Font.GothamBold
+title.TextXAlignment = Enum.TextXAlignment.Left
 
-local counter = Instance.new("TextLabel", frame)
+local minBtn = Instance.new("TextButton", header)
+minBtn.Size = UDim2.new(0, 28, 0, 28)
+minBtn.Position = UDim2.new(1, -64, 0, 4)
+minBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 65)
+minBtn.Text = "–"
+minBtn.TextColor3 = Color3.new(1,1,1)
+minBtn.TextSize = 16
+minBtn.Font = Enum.Font.GothamBold
+Instance.new("UICorner", minBtn).CornerRadius = UDim.new(0, 6)
+
+local closeBtn = Instance.new("TextButton", header)
+closeBtn.Size = UDim2.new(0, 28, 0, 28)
+closeBtn.Position = UDim2.new(1, -32, 0, 4)
+closeBtn.BackgroundColor3 = Color3.fromRGB(180, 45, 45)
+closeBtn.Text = "✕"
+closeBtn.TextColor3 = Color3.new(1,1,1)
+closeBtn.TextSize = 14
+closeBtn.Font = Enum.Font.GothamBold
+Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
+
+-- Draggable
+local dragging, dragStart, startPos
+header.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = main.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then dragging = false end
+        end)
+    end
+end)
+game:GetService("UserInputService").InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = input.Position - dragStart
+        main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+
+local counter = Instance.new("TextLabel", main)
 counter.Size = UDim2.new(1, -20, 0, 24)
-counter.Position = UDim2.new(0, 10, 0, 36)
+counter.Position = UDim2.new(0, 10, 0, 40)
 counter.BackgroundTransparency = 1
-counter.Text = "Bond Valid Masuk: 0"
+counter.Text = "Bond Valid: 0 | Key/Code: 0 | Target: 0"
 counter.TextColor3 = Color3.fromRGB(255, 215, 0)
-counter.TextSize = 13
+counter.TextSize = 12
 counter.Font = Enum.Font.GothamBold
 
-local statusBox = Instance.new("TextLabel", frame)
-statusBox.Size = UDim2.new(1, -20, 0, 66)
-statusBox.Position = UDim2.new(0, 10, 0, 62)
-statusBox.BackgroundColor3 = Color3.fromRGB(10, 10, 18)
-statusBox.TextColor3 = Color3.fromRGB(200, 200, 200)
-statusBox.TextSize = 11
-statusBox.Font = Enum.Font.Gotham
-statusBox.TextWrapped = true
-statusBox.TextXAlignment = Enum.TextXAlignment.Left
-statusBox.Text = "Siap. Klik MULAI."
-statusBox.Parent = frame
-Instance.new("UICorner", statusBox).CornerRadius = UDim.new(0, 6)
+local logBox = Instance.new("TextLabel", main)
+logBox.Size = UDim2.new(1, -20, 0, 70)
+logBox.Position = UDim2.new(0, 10, 0, 66)
+logBox.BackgroundColor3 = Color3.fromRGB(8, 8, 14)
+logBox.TextColor3 = Color3.fromRGB(210, 210, 210)
+logBox.TextSize = 11
+logBox.Font = Enum.Font.Gotham
+logBox.TextWrapped = true
+logBox.TextXAlignment = Enum.TextXAlignment.Left
+logBox.Text = "Siap. Klik MULAI."
+logBox.Parent = main
+Instance.new("UICorner", logBox).CornerRadius = UDim.new(0, 6)
 
-local startBtn = Instance.new("TextButton", frame)
-startBtn.Size = UDim2.new(0, 330, 0, 38)
-startBtn.Position = UDim2.new(0.5, -165, 0, 136)
+-- Toggles
+local function makeToggle(parent, y, text, default, callback)
+    local btn = Instance.new("TextButton", parent)
+    btn.Size = UDim2.new(0, 160, 0, 26)
+    btn.Position = UDim2.new(0, 10, 0, y)
+    btn.BackgroundColor3 = default and Color3.fromRGB(0, 130, 70) or Color3.fromRGB(55, 55, 75)
+    btn.Text = (default and "ON  " or "OFF ") .. text
+    btn.TextColor3 = Color3.new(1,1,1)
+    btn.TextSize = 11
+    btn.Font = Enum.Font.GothamBold
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
+    local state = {Value = default}
+    btn.MouseButton1Click:Connect(function()
+        state.Value = not state.Value
+        btn.BackgroundColor3 = state.Value and Color3.fromRGB(0, 130, 70) or Color3.fromRGB(55, 55, 75)
+        btn.Text = (state.Value and "ON  " or "OFF ") .. text
+        if callback then callback(state.Value) end
+    end)
+    return state, btn
+end
+
+uiRefs.huntToggle = makeToggle(main, 144, "Auto Hunt Target", true)
+uiRefs.lootToggle = makeToggle(main, 174, "Auto Loot Bond/Key", true)
+uiRefs.shieldToggle = makeToggle(main, 144, "Vampire Sun Shield", true)
+uiRefs.shieldToggle = uiRefs.shieldToggle
+-- Posisi toggle kanan
+uiRefs.shieldState, uiRefs.shieldBtn = makeToggle(main, 144, "Sun Shield", true)
+uiRefs.shieldBtn.Position = UDim2.new(0, 185, 0, 144)
+uiRefs.espState, uiRefs.espBtn = makeToggle(main, 174, "ESP Highlight", true)
+uiRefs.espBtn.Position = UDim2.new(0, 185, 0, 174)
+
+-- Fix shield reference ke state yang benar
+uiRefs.shieldToggle = uiRefs.shieldState
+uiRefs.espToggle = uiRefs.espState
+
+local startBtn = Instance.new("TextButton", main)
+startBtn.Size = UDim2.new(0, 165, 0, 38)
+startBtn.Position = UDim2.new(0, 10, 0, 208)
 startBtn.BackgroundColor3 = Color3.fromRGB(0, 140, 255)
-startBtn.Text = "▶  MULAI HUNT & SISIR BOND"
-startBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+startBtn.Text = "▶ MULAI"
+startBtn.TextColor3 = Color3.new(1,1,1)
 startBtn.TextSize = 14
 startBtn.Font = Enum.Font.GothamBold
-startBtn.Parent = frame
 Instance.new("UICorner", startBtn).CornerRadius = UDim.new(0, 6)
 
-local stopBtn = Instance.new("TextButton", frame)
-stopBtn.Size = UDim2.new(0, 158, 0, 36)
-stopBtn.Position = UDim2.new(0, 15, 0, 182)
-stopBtn.BackgroundColor3 = Color3.fromRGB(180, 40, 40)
+local stopBtn = Instance.new("TextButton", main)
+stopBtn.Size = UDim2.new(0, 165, 0, 38)
+stopBtn.Position = UDim2.new(0, 185, 0, 208)
+stopBtn.BackgroundColor3 = Color3.fromRGB(180, 45, 45)
 stopBtn.Text = "⏹ STOP"
-stopBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-stopBtn.TextSize = 13
+stopBtn.TextColor3 = Color3.new(1,1,1)
+stopBtn.TextSize = 14
 stopBtn.Font = Enum.Font.GothamBold
-stopBtn.Parent = frame
 Instance.new("UICorner", stopBtn).CornerRadius = UDim.new(0, 6)
 
-local extractBtn = Instance.new("TextButton", frame)
-extractBtn.Size = UDim2.new(0, 158, 0, 36)
-extractBtn.Position = UDim2.new(0, 185, 0, 182)
+local extractBtn = Instance.new("TextButton", main)
+extractBtn.Size = UDim2.new(0, 165, 0, 32)
+extractBtn.Position = UDim2.new(0, 10, 0, 252)
 extractBtn.BackgroundColor3 = Color3.fromRGB(255, 140, 0)
 extractBtn.Text = "⚡ EXTRACT NOW"
-extractBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-extractBtn.TextSize = 13
+extractBtn.TextColor3 = Color3.new(1,1,1)
+extractBtn.TextSize = 12
 extractBtn.Font = Enum.Font.GothamBold
-extractBtn.Parent = frame
 Instance.new("UICorner", extractBtn).CornerRadius = UDim.new(0, 6)
 
-local hopBtn = Instance.new("TextButton", frame)
-hopBtn.Size = UDim2.new(0, 330, 0, 26)
-hopBtn.Position = UDim2.new(0.5, -165, 0, 222)
-hopBtn.BackgroundColor3 = Color3.fromRGB(70, 70, 100)
+local hopBtn = Instance.new("TextButton", main)
+hopBtn.Size = UDim2.new(0, 165, 0, 32)
+hopBtn.Position = UDim2.new(0, 185, 0, 252)
+hopBtn.BackgroundColor3 = Color3.fromRGB(80, 80, 120)
 hopBtn.Text = "🌐 SERVER HOP"
-hopBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-hopBtn.TextSize = 11
+hopBtn.TextColor3 = Color3.new(1,1,1)
+hopBtn.TextSize = 12
 hopBtn.Font = Enum.Font.GothamBold
-hopBtn.Parent = frame
-Instance.new("UICorner", hopBtn).CornerRadius = UDim.new(0, 5)
+Instance.new("UICorner", hopBtn).CornerRadius = UDim.new(0, 6)
 
+local minimized = false
+minBtn.MouseButton1Click:Connect(function()
+    minimized = not minimized
+    main.Size = minimized and UDim2.new(0, 360, 0, 36) or UDim2.new(0, 360, 0, 310)
+    for _, ch in ipairs(main:GetChildren()) do
+        if ch ~= header then ch.Visible = not minimized end
+    end
+    if minimized then counter.Visible = false end
+end)
+
+closeBtn.MouseButton1Click:Connect(function()
+    running = false
+    sweeping = false
+    gui:Destroy()
+end)
+
+-- Update UI loop
 task.spawn(function()
-    while true do
-        counter.Text = "Bond Valid Masuk: " .. validBonds
-        statusBox.Text = table.concat(logs, "\n")
+    while gui.Parent do
+        counter.Text = "Bond Valid: " .. validBonds .. " | Key/Code: " .. validKeys .. " | Target: " .. killedTargets
+        logBox.Text = table.concat(logs, "\n")
         task.wait(0.2)
     end
 end)
 
 startBtn.MouseButton1Click:Connect(function()
-    if isRunning then return end
-    isRunning = true
+    if running then return end
+    running = true
     validBonds = 0
-    deadTargets = {}
-    processedBonds = setmetatable({}, {__mode = "k"})
+    validKeys = 0
+    killedTargets = 0
+    processed = setmetatable({}, {__mode = "k"})
     startBtn.Visible = false
-    log("🚀 Mulai hunt target & sisir Bond...")
+    log("🚀 Mulai farm Bond + Kode/Kunci...")
 
     task.spawn(function()
-        while isRunning do
-            globalSweep()
-            if not isRunning then break end
-            log("🔄 Sweep selesai, ulang dari awal...")
-            task.wait(1.5)
-            deadTargets = {}
-            processedBonds = setmetatable({}, {__mode = "k"})
+        while running do
+            startCycle()
+            if not running then break end
+            log("🔄 Sweep selesai, ulangi...")
+            task.wait(1.2)
+            processed = setmetatable({}, {__mode = "k"})
         end
         startBtn.Visible = true
-        startBtn.Text = "▶  MULAI HUNT & SISIR BOND"
     end)
 end)
 
 stopBtn.MouseButton1Click:Connect(function()
-    isRunning = false
-    isSweeping = false
+    running = false
+    sweeping = false
     setNoclip(false)
-    local char, hrp = getChar()
-    if hrp then hrp.Anchored = false end
+    local c, r, h = getChar()
+    stopMovement(c, r, h)
     startBtn.Visible = true
     log("⏹ Berhenti. Tekan EXTRACT NOW agar Bond tersimpan.")
 end)
@@ -689,4 +835,4 @@ hopBtn.MouseButton1Click:Connect(function()
     serverHop()
 end)
 
-log("Script siap! Pastikan sudah tekan MAIN di dalam game.")
+log("UI siap! Tekan MULAI. Fokus: ambil Bond & Kode/Kunci secara fisik.")
