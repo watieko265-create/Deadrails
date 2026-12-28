@@ -1,67 +1,72 @@
 --[[
-    AUTO FARM BOND - UPGRADE VERSION (ULTRA STABLE & FAST)
-    Nama Script: AutoFarmBond_Upgrade
-    Compatible: Delta Executor (Android/iOS/PC)
-    Fitur:
-    - UI interaktif dengan tombol mulai
-    - Scan seluruh Bond di workspace & RuntimeItems
-    - Teleport cepat dengan PivotTo
-    - Multi-metode pickup (ProximityPrompt + Remote)
-    - Opsi pasca-farming: Respawn & Server Hop
+    AUTO FARM BOND - MULTI-BYPASS VERSION
+    Jalur 1: ECS Store Remote (paling dalam, berdasarkan BERPA HUB)
+    Jalur 2: C_ActivateObject Remote (berdasarkan jolgue02928/Bounds)
+    Jalur 3: ProximityPrompt (fallback)
+    Anti-Detect: Y-axis lock + tween alternatif + retry loop
 ]]
 
 -- ===================== KONFIGURASI =====================
-getgenv().AutoFarmBond_Config = {
-    TeleportDelay = 0.1,      -- Jeda antar teleport (detik)
-    CollectDelay = 0.15,      -- Jeda setelah teleport sebelum pickup
-    MaxRetries = 3,           -- Maksimal percobaan ulang per Bond
-    ScanDelay = 0.2,          -- Jeda antar scan loop
+getgenv().BondBypassConfig = {
+    TweenDuration = 0.25,      -- Durasi tween antar Bond (detik)
+    CollectTimeout = 1.5,      -- Batas waktu retry per Bond (detik)
+    RetryInterval = 0.12,      -- Jeda antar retry remote (detik)
+    EnableNoclip = true,       -- Tembus dinding
+    EnableYLock = true,        -- Kunci Y agar tidak jatuh
+    UseTween = true,           -- true = tween halus, false = PivotTo instan
 }
 
--- ===================== SERVICE & VARIABEL =====================
+-- ===================== SERVICE =====================
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TeleportService = game:GetService("TeleportService")
-local HttpService = game:GetService("HttpService")
+local TweenService = game:GetService("TweenService")
 local CoreGui = game:GetService("CoreGui")
 local LocalPlayer = Players.LocalPlayer
 
--- Cek apakah masih di lobi
+-- Cek lobby
 if workspace:FindFirstChild("TeleportZones") or workspace:FindFirstChild("BondProductOptions") then
     warn("[AutoFarmBond] Masih di lobi, tekan MAIN dulu!")
     return
 end
 
--- State
-local isFarming = false
-local bondsCollected = 0
-local bondsFound = 0
-local triedBonds = {}
-local failedBonds = {}
+-- ===================== REMOTE SETUP (MULTI-JALUR) =====================
 
--- Referensi remote (multi-metode)
-local activateRemote1, activateRemote2, activateRemote3
+-- Jalur 1: ECS Store Remote (BERPA HUB method)
+local ECS_Store, ECS_Event
 pcall(function()
-    activateRemote1 = ReplicatedStorage:WaitForChild("Shared", 5)
+    local world = require(ReplicatedStorage.Shared.Universe.ECS.world)
+    local comps = require(ReplicatedStorage.Shared.Universe.ECS.components)
+    local replicator = require(ReplicatedStorage.Client.Universe.Replication.clientReplicator)
+    local Remotes = require(ReplicatedStorage.Shared.Universe.Remotes)
+    local Event = ReplicatedStorage.Shared.Universe.Network.RemoteEvent.Actionable
+
+    ECS_Store = {
+        world = world,
+        comps = comps,
+        replicator = replicator,
+        Remotes = Remotes,
+    }
+    ECS_Event = Event
+end)
+
+-- Jalur 2: C_ActivateObject Remote
+local ActivateRemote
+pcall(function()
+    ActivateRemote = ReplicatedStorage:WaitForChild("Shared", 5)
         :WaitForChild("Network", 5)
         :WaitForChild("RemotePromise", 5)
         :WaitForChild("Remotes", 5)
         :WaitForChild("C_ActivateObject", 5)
 end)
+
+-- Fallback: C_ActivateObject versi langsung (jika RemotePromise berbeda)
+local ActivateRemoteFallback
 pcall(function()
-    activateRemote2 = ReplicatedStorage:WaitForChild("Packages", 5)
-        :WaitForChild("ActivateObjectClient", 5)
-end)
-pcall(function()
-    activateRemote3 = ReplicatedStorage:WaitForChild("Shared", 5)
-        :WaitForChild("Universe", 5)
-        :WaitForChild("Network", 5)
-        :WaitForChild("RemoteEvent", 5)
-        :WaitForChild("Actionable", 5)
+    ActivateRemoteFallback = ReplicatedStorage:WaitForChild("Shared", 5)
+        :WaitForChild("C_ActivateObject", 5)
 end)
 
 -- ===================== UI =====================
--- Hapus UI lama jika ada
 local oldUI = CoreGui:FindFirstChild("AutoFarmBondUI")
 if oldUI then oldUI:Destroy() end
 
@@ -71,8 +76,8 @@ screenGui.ResetOnSpawn = false
 screenGui.Parent = CoreGui
 
 local mainFrame = Instance.new("Frame")
-mainFrame.Size = UDim2.new(0, 340, 0, 200)
-mainFrame.Position = UDim2.new(0.5, -170, 0.5, -100)
+mainFrame.Size = UDim2.new(0, 340, 0, 190)
+mainFrame.Position = UDim2.new(0.5, -170, 0.5, -95)
 mainFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
 mainFrame.BackgroundTransparency = 0.1
 mainFrame.BorderSizePixel = 2
@@ -81,128 +86,204 @@ mainFrame.Parent = screenGui
 Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 10)
 
 local titleLabel = Instance.new("TextLabel")
-titleLabel.Size = UDim2.new(1, 0, 0, 40)
-titleLabel.Position = UDim2.new(0, 0, 0, 5)
+titleLabel.Size = UDim2.new(1, 0, 0, 36)
+titleLabel.Position = UDim2.new(0, 0, 0, 4)
 titleLabel.BackgroundTransparency = 1
-titleLabel.Text = "AUTO FARM BOND - DEAD RAILS"
+titleLabel.Text = "AUTO FARM BOND - MULTI BYPASS"
 titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-titleLabel.TextSize = 16
+titleLabel.TextSize = 15
 titleLabel.Font = Enum.Font.GothamBold
 titleLabel.Parent = mainFrame
 
 local statusLabel = Instance.new("TextLabel")
-statusLabel.Size = UDim2.new(1, -20, 0, 70)
-statusLabel.Position = UDim2.new(0, 10, 0, 50)
+statusLabel.Size = UDim2.new(1, -20, 0, 50)
+statusLabel.Position = UDim2.new(0, 10, 0, 45)
 statusLabel.BackgroundTransparency = 1
-statusLabel.Text = "Klik tombol di bawah untuk mulai farming Bond"
+statusLabel.Text = "Siap. Klik tombol untuk mulai."
 statusLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
-statusLabel.TextSize = 13
+statusLabel.TextSize = 12
 statusLabel.Font = Enum.Font.Gotham
 statusLabel.TextWrapped = true
 statusLabel.Parent = mainFrame
 
--- Container tombol utama
-local buttonContainer = Instance.new("Frame")
-buttonContainer.Size = UDim2.new(1, -20, 0, 60)
-buttonContainer.Position = UDim2.new(0, 10, 0, 130)
-buttonContainer.BackgroundTransparency = 1
-buttonContainer.Parent = mainFrame
-
 local startButton = Instance.new("TextButton")
-startButton.Size = UDim2.new(0, 300, 0, 40)
-startButton.Position = UDim2.new(0.5, -150, 0, 0)
+startButton.Size = UDim2.new(0, 300, 0, 42)
+startButton.Position = UDim2.new(0.5, -150, 0, 105)
 startButton.BackgroundColor3 = Color3.fromRGB(0, 120, 255)
 startButton.Text = "▶  MULAI FARM BOND"
 startButton.TextColor3 = Color3.fromRGB(255, 255, 255)
 startButton.TextSize = 16
 startButton.Font = Enum.Font.GothamBold
-startButton.Parent = buttonContainer
+startButton.Parent = mainFrame
 Instance.new("UICorner", startButton).CornerRadius = UDim.new(0, 6)
 
--- ===================== FUNGSI UTAMA =====================
+-- ===================== STATE =====================
+local isFarming = false
+local bondsCollected = 0
+local bondsFound = 0
+local lockedY = 0
+local triedBonds = {}
 
+-- ===================== NOCLIP + Y-LOCK =====================
+local function setNoclip(state)
+    if not getgenv().BondBypassConfig.EnableNoclip then return end
+    local char = LocalPlayer.Character
+    if not char then return end
+    for _, part in ipairs(char:GetDescendants()) do
+        if part:IsA("BasePart") then
+            part.CanCollide = not state
+        end
+    end
+end
+
+-- Y-lock loop (mencegah karakter jatuh saat tween)
+task.spawn(function()
+    while true do
+        if getgenv().BondBypassConfig.EnableYLock then
+            local char = LocalPlayer.Character
+            if char and char:FindFirstChild("HumanoidRootPart") then
+                local root = char.HumanoidRootPart
+                if lockedY == 0 then lockedY = root.Position.Y end
+                root.Velocity = Vector3.new(root.Velocity.X, 0, root.Velocity.Z)
+                root.CFrame = CFrame.new(root.Position.X, lockedY, root.Position.Z)
+            end
+        end
+        task.wait(0.1)
+    end
+end)
+
+-- ===================== TELEPORT =====================
 local function teleportTo(targetCFrame)
-    local character = LocalPlayer.Character
-    if not character or not character:FindFirstChild("HumanoidRootPart") then
-        return false
+    local char = LocalPlayer.Character
+    if not char or not char:FindFirstChild("HumanoidRootPart") then return false end
+    local root = char.HumanoidRootPart
+
+    if getgenv().BondBypassConfig.UseTween then
+        local tweenInfo = TweenInfo.new(
+            getgenv().BondBypassConfig.TweenDuration,
+            Enum.EasingStyle.Linear,
+            Enum.EasingDirection.Out
+        )
+        local tween = TweenService:Create(root, tweenInfo, {CFrame = targetCFrame})
+        tween:Play()
+        tween.Completed:Wait()
+        return true
+    else
+        char:PivotTo(targetCFrame)
+        return true
     end
-    local success = pcall(function()
-        character:PivotTo(targetCFrame)
-    end)
-    return success
 end
 
+-- ===================== SCAN BONDS =====================
+local function findAllBonds()
+    local bonds = {}
+    local seen = {}
+
+    -- Scan RuntimeItems (lokasi utama Bond)
+    local runtimeItems = workspace:FindFirstChild("RuntimeItems")
+    if runtimeItems then
+        for _, obj in ipairs(runtimeItems:GetDescendants()) do
+            if obj.Name:lower() == "bond" and (obj:IsA("Model") or obj:IsA("BasePart")) then
+                if not seen[obj] then
+                    table.insert(bonds, obj)
+                    seen[obj] = true
+                end
+            end
+        end
+    end
+
+    -- Scan workspace (Bond di luar RuntimeItems)
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj.Name:lower() == "bond" and (obj:IsA("Model") or obj:IsA("BasePart")) then
+            if not seen[obj] then
+                table.insert(bonds, obj)
+                seen[obj] = true
+            end
+        end
+    end
+
+    return bonds
+end
+
+-- ===================== MULTI-BYPASS COLLECT =====================
 local function tryCollectBond(bond)
-    local prompt = bond:FindFirstChildWhichIsA("ProximityPrompt", true)
-    if prompt then
-        pcall(function() fireproximityprompt(prompt) end)
+    local startTime = os.clock()
+    local timeout = getgenv().BondBypassConfig.CollectTimeout
+    local interval = getgenv().BondBypassConfig.RetryInterval
+
+    while bond:IsDescendantOf(workspace) and (os.clock() - startTime) < timeout do
+        -- Jalur 1: ECS Store Remote
+        if ECS_Store and ECS_Event then
+            pcall(function()
+                local world, comps, replicator, Remotes = ECS_Store.world, ECS_Store.comps, ECS_Store.replicator, ECS_Store.Remotes
+                -- Cari entity ID yang Storable & ObjectId == "bond"
+                for id = 1, 100000 do
+                    if world:has(id, comps.Storable) and world:get(id, comps.ObjectId) == "bond" then
+                        local sr = replicator:get_server_entity(id)
+                        if sr and sr ~= id then
+                            Remotes.Store:FireServer(sr)
+                            Remotes.Store:FireServer()
+                            ECS_Event:FireServer(sr)
+                        end
+                    end
+                end
+            end)
+        end
+
+        -- Jalur 2: C_ActivateObject Remote
+        if ActivateRemote then
+            pcall(function() ActivateRemote:FireServer(bond) end)
+        end
+        if ActivateRemoteFallback then
+            pcall(function() ActivateRemoteFallback:FireServer(bond) end)
+        end
+
+        -- Jalur 3: ProximityPrompt (fallback terakhir)
+        local prompt = bond:FindFirstChildWhichIsA("ProximityPrompt", true)
+        if prompt then
+            pcall(function() fireproximityprompt(prompt) end)
+        end
+
+        task.wait(interval)
     end
-    if activateRemote1 then
-        pcall(function() activateRemote1:FireServer(bond) end)
-    end
-    if activateRemote2 then
-        pcall(function() activateRemote2:FireServer(bond) end)
-    end
-    if activateRemote3 then
-        pcall(function() activateRemote3:FireServer(bond) end)
-    end
+
+    return not bond:IsDescendantOf(workspace)
 end
 
--- Forward declaration untuk opsi pasca-farming
-local showPostFarmOptions
-
+-- ===================== MAIN FARM LOOP =====================
 local function farmBonds()
     if isFarming then return end
     isFarming = true
     bondsCollected = 0
     bondsFound = 0
     triedBonds = {}
-    failedBonds = {}
 
-    statusLabel.Text = "🔍 Memindai Bond di seluruh map..."
+    statusLabel.Text = "🔍 Memindai Bond..."
     startButton.Visible = false
 
-    local character = LocalPlayer.Character
-    if not character or not character:FindFirstChild("HumanoidRootPart") then
+    local char = LocalPlayer.Character
+    if not char or not char:FindFirstChild("HumanoidRootPart") then
         statusLabel.Text = "❌ Karakter tidak ditemukan!"
         isFarming = false
         startButton.Visible = true
         return
     end
 
-    -- Scan semua Bond
-    local bonds = {}
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj.Name == "Bond" and (obj:IsA("Model") or obj:IsA("BasePart")) then
-            table.insert(bonds, obj)
-        end
-    end
+    lockedY = char.HumanoidRootPart.Position.Y
+    setNoclip(true)
 
-    -- Juga cek RuntimeItems (jika ada)
-    local runtimeItems = workspace:FindFirstChild("RuntimeItems")
-    if runtimeItems then
-        for _, obj in ipairs(runtimeItems:GetDescendants()) do
-            if obj.Name:lower() == "bond" and (obj:IsA("Model") or obj:IsA("BasePart")) then
-                local isDuplicate = false
-                for _, existing in ipairs(bonds) do
-                    if existing == obj then isDuplicate = true; break end
-                end
-                if not isDuplicate then
-                    table.insert(bonds, obj)
-                end
-            end
-        end
-    end
-
+    local bonds = findAllBonds()
     bondsFound = #bonds
+
     if bondsFound == 0 then
-        statusLabel.Text = "⚠️ Tidak ada Bond ditemukan di server ini."
+        statusLabel.Text = "⚠️ Tidak ada Bond di server ini."
+        setNoclip(false)
         isFarming = false
-        showPostFarmOptions()
+        startButton.Visible = true
         return
     end
 
-    statusLabel.Text = "📦 Ditemukan " .. bondsFound .. " Bond. Memulai pengambilan..."
+    statusLabel.Text = "📦 Ditemukan " .. bondsFound .. " Bond. Memulai..."
 
     for i, bond in ipairs(bonds) do
         if not isFarming then break end
@@ -217,110 +298,31 @@ local function farmBonds()
         end
 
         if targetCFrame then
-            statusLabel.Text = "⚡ Mengambil Bond " .. i .. "/" .. bondsFound .. " (Didapat: " .. bondsCollected .. ")"
+            statusLabel.Text = "⚡ " .. i .. "/" .. bondsFound .. " | Didapat: " .. bondsCollected
 
-            teleportTo(targetCFrame + Vector3.new(0, 4, 0))
-            task.wait(getgenv().AutoFarmBond_Config.CollectDelay)
+            teleportTo(targetCFrame + Vector3.new(0, 3, 0))
+            task.wait(0.1)
 
-            tryCollectBond(bond)
-            task.wait(getgenv().AutoFarmBond_Config.CollectDelay)
-
-            -- Pastikan Bond benar-benar terambil
-            if not bond:IsDescendantOf(workspace) then
+            local success = tryCollectBond(bond)
+            if success then
                 bondsCollected = bondsCollected + 1
-            else
-                for retry = 1, getgenv().AutoFarmBond_Config.MaxRetries do
-                    if not bond:IsDescendantOf(workspace) then
-                        bondsCollected = bondsCollected + 1
-                        break
-                    end
-                    teleportTo(targetCFrame + Vector3.new(0, 4, 0))
-                    task.wait(getgenv().AutoFarmBond_Config.CollectDelay)
-                    tryCollectBond(bond)
-                    task.wait(getgenv().AutoFarmBond_Config.CollectDelay)
-                end
             end
         end
 
-        task.wait(getgenv().AutoFarmBond_Config.TeleportDelay)
+        task.wait(0.08)
     end
 
+    setNoclip(false)
     isFarming = false
-    statusLabel.Text = "✅ Selesai! Ditemukan: " .. bondsFound .. " | Berhasil diambil: " .. bondsCollected
-    showPostFarmOptions()
+    statusLabel.Text = "✅ Selesai! Ditemukan: " .. bondsFound .. " | Berhasil: " .. bondsCollected
+    startButton.Text = "🔄 Ulangi Farm"
+    startButton.Visible = true
 end
 
--- ===================== OPSI PASCA-FARMING =====================
-
-showPostFarmOptions = function()
-    -- Bersihkan tombol lama
-    for _, child in ipairs(buttonContainer:GetChildren()) do
-        if child:IsA("TextButton") then child:Destroy() end
-    end
-
-    local respawnBtn = Instance.new("TextButton")
-    respawnBtn.Size = UDim2.new(0, 145, 0, 40)
-    respawnBtn.Position = UDim2.new(0, 0, 0, 0)
-    respawnBtn.BackgroundColor3 = Color3.fromRGB(0, 150, 0)
-    respawnBtn.Text = "🔄 Respawn & Cek"
-    respawnBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-    respawnBtn.TextSize = 13
-    respawnBtn.Font = Enum.Font.GothamBold
-    respawnBtn.Parent = buttonContainer
-    Instance.new("UICorner", respawnBtn).CornerRadius = UDim.new(0, 6)
-
-    local hopBtn = Instance.new("TextButton")
-    hopBtn.Size = UDim2.new(0, 145, 0, 40)
-    hopBtn.Position = UDim2.new(0, 155, 0, 0)
-    hopBtn.BackgroundColor3 = Color3.fromRGB(255, 140, 0)
-    hopBtn.Text = "🌐 Server Hop"
-    hopBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-    hopBtn.TextSize = 13
-    hopBtn.Font = Enum.Font.GothamBold
-    hopBtn.Parent = buttonContainer
-    Instance.new("UICorner", hopBtn).CornerRadius = UDim.new(0, 6)
-
-    -- Opsi 1: Respawn & Cek ulang
-    respawnBtn.MouseButton1Click:Connect(function()
-        respawnBtn:Destroy()
-        hopBtn:Destroy()
-        statusLabel.Text = "🔄 Respawn karakter..."
-        pcall(function()
-            LocalPlayer:LoadCharacter()
-        end)
-        task.wait(3)
-        statusLabel.Text = "🔍 Scan ulang setelah respawn..."
-        task.wait(1)
-        farmBonds()
-    end)
-
-    -- Opsi 2: Server Hop (cari server lain)
-    hopBtn.MouseButton1Click:Connect(function()
-        respawnBtn:Destroy()
-        hopBtn:Destroy()
-        statusLabel.Text = "🌐 Mencari server baru..."
-        local success = pcall(function()
-            local url = "https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100"
-            local response = HttpService:JSONDecode(game:HttpGet(url))
-            for _, server in ipairs(response.data) do
-                if server.playing < server.maxPlayers and server.id ~= game.JobId then
-                    TeleportService:TeleportToPlaceInstance(game.PlaceId, server.id, LocalPlayer)
-                    return
-                end
-            end
-            -- Fallback jika tidak ada server tersedia
-            TeleportService:Teleport(game.PlaceId, LocalPlayer)
-        end)
-        if not success then
-            statusLabel.Text = "❌ Gagal server hop. Coba lagi."
-        end
-    end)
-end
-
--- ===================== TOMBOL MULAI =====================
+-- ===================== TOMBOL =====================
 startButton.MouseButton1Click:Connect(function()
     if isFarming then return end
     farmBonds()
 end)
 
-print("[AutoFarmBond] UI siap! Klik 'MULAI FARM BOND' untuk memulai.")
+print("[AutoFarmBond] Multi-Bypass siap. Jalur ECS:", ECS_Store ~= nil, "| ActivateRemote:", ActivateRemote ~= nil)
