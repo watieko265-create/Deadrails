@@ -1,609 +1,1022 @@
 
---==================================================
--- DRX HUB V2.0 | DEAD RAILS
+--========================================================
+-- DRX HUB V4.0 | MODERN UI
 -- Developer: Ralz
--- Modern Blue UI
--- UI ONLY - GAMEPLAY PLACEHOLDERS
---==================================================
+-- Four menus | Live theme | Live language
+-- Draggable floating text logo | Mobile + PC
+--
+-- UI only. Does not manipulate Dead Rails gameplay.
+--========================================================
 
+-- SERVICES
 local Players = game:GetService("Players")
-local TweenService = game:GetService("TweenService")
 local UIS = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
 
 local Player = Players.LocalPlayer
 local PlayerGui = Player:WaitForChild("PlayerGui")
 
+--========================================================
 -- CONFIG
-local LOGO_ID = "YOUR_ROBLOX_IMAGE_ID"
+--========================================================
 
-local C = {
-    Background = Color3.fromRGB(7, 13, 27),
-    Panel = Color3.fromRGB(13, 25, 45),
-    Card = Color3.fromRGB(18, 35, 61),
-    Blue = Color3.fromRGB(30, 125, 255),
-    LightBlue = Color3.fromRGB(75, 165, 255),
-    White = Color3.fromRGB(245, 249, 255),
-    Gray = Color3.fromRGB(150, 174, 205),
-    Green = Color3.fromRGB(55, 205, 145),
-    Red = Color3.fromRGB(210, 65, 75)
+local CONFIG = {
+    Developer = "Ralz",
+    Since = "29 December 2026",
+    SupportedGame = "Dead Rails (Roblox)",
+    Version = "4.0"
 }
 
--- CLEAN OLD GUI
-local old = PlayerGui:FindFirstChild("DRX_HUB")
-if old then old:Destroy() end
-
--- ROOT
-local Gui = Instance.new("ScreenGui")
-Gui.Name = "DRX_HUB"
-Gui.ResetOnSpawn = false
-Gui.IgnoreGuiInset = true
-Gui.DisplayOrder = 999
-Gui.Parent = PlayerGui
-
-local function create(class, props, parent)
-    local obj = Instance.new(class)
-    for k, v in pairs(props) do
-        obj[k] = v
-    end
-    obj.Parent = parent
-    return obj
-end
-
-local function round(obj, radius)
-    create("UICorner", {
-        CornerRadius = UDim.new(0, radius)
-    }, obj)
-end
-
-local function outline(obj, color, transparency)
-    create("UIStroke", {
-        Color = color,
-        Transparency = transparency or 0,
-        Thickness = 1
-    }, obj)
-end
-
-local function animate(obj, properties, duration)
-    TweenService:Create(
-        obj,
-        TweenInfo.new(duration or 0.25, Enum.EasingStyle.Quart,
-        Enum.EasingDirection.Out),
-        properties
-    ):Play()
-end
-
---==================================================
--- LOADING SCREEN
---==================================================
-
-local Loading = create("Frame", {
-    Size = UDim2.fromScale(1, 1),
-    BackgroundColor3 = C.Background,
-    BorderSizePixel = 0
-}, Gui)
-
-local LoadLogo = create("ImageLabel", {
-    Size = UDim2.fromOffset(115, 115),
-    Position = UDim2.new(0.5, -57, 0.25, 0),
-    BackgroundTransparency = 1,
-    Image = "rbxassetid://" .. LOGO_ID,
-    ScaleType = Enum.ScaleType.Fit
-}, Loading)
-
-local LoadTitle = create("TextLabel", {
-    Size = UDim2.new(1, 0, 0, 50),
-    Position = UDim2.new(0, 0, 0.48, 0),
-    BackgroundTransparency = 1,
-    Text = "DRX HUB",
-    TextColor3 = C.White,
-    Font = Enum.Font.GothamBlack,
-    TextSize = 34
-}, Loading)
-
-local Horse = create("TextLabel", {
-    Size = UDim2.fromOffset(65, 55),
-    Position = UDim2.new(0, -70, 0.63, 0),
-    BackgroundTransparency = 1,
-    Text = "🐎",
-    TextSize = 38
-}, Loading)
-
-local LoadInfo = create("TextLabel", {
-    Size = UDim2.new(1, 0, 0, 25),
-    Position = UDim2.new(0, 0, 0.77, 0),
-    BackgroundTransparency = 1,
-    Text = "INITIALIZING DRX SYSTEM...",
-    TextColor3 = C.Gray,
-    Font = Enum.Font.GothamMedium,
-    TextSize = 11
-}, Loading)
-
-local BarBack = create("Frame", {
-    Size = UDim2.new(0.48, 0, 0, 6),
-    Position = UDim2.new(0.26, 0, 0.73, 0),
-    BackgroundColor3 = C.Card,
-    BorderSizePixel = 0
-}, Loading)
-round(BarBack, 8)
-
-local Bar = create("Frame", {
-    Size = UDim2.new(0, 0, 1, 0),
-    BackgroundColor3 = C.Blue,
-    BorderSizePixel = 0
-}, BarBack)
-round(Bar, 8)
-
-task.spawn(function()
-    while Loading.Parent do
-        Horse.Position = UDim2.new(0, -70, 0.63, 0)
-        local t = TweenService:Create(
-            Horse,
-            TweenInfo.new(2, Enum.EasingStyle.Linear),
-            {Position = UDim2.new(1, 10, 0.63, 0)}
-        )
-        t:Play()
-        t.Completed:Wait()
-    end
-end)
-
-animate(Bar, {Size = UDim2.new(1, 0, 1, 0)}, 3)
-task.wait(3.2)
-
---==================================================
--- MAIN WINDOW
---==================================================
-
-Loading:Destroy()
-
-local Main = create("Frame", {
-    Size = UDim2.fromOffset(760, 470),
-    Position = UDim2.new(0.5, -380, 0.5, -235),
-    BackgroundColor3 = C.Background,
-    BorderSizePixel = 0
-}, Gui)
-round(Main, 16)
-outline(Main, C.Blue, 0.35)
-
--- Scale for mobile
-local Scale = create("UIScale", {
-    Scale = 1
-}, Main)
-
-local function updateScale()
-    local camera = workspace.CurrentCamera
-    if camera then
-        Scale.Scale = math.clamp(
-            math.min(camera.ViewportSize.X / 790,
-            camera.ViewportSize.Y / 500),
-            0.48, 1
-        )
-    end
-end
-updateScale()
-
-if workspace.CurrentCamera then
-    workspace.CurrentCamera:GetPropertyChangedSignal(
-        "ViewportSize"
-    ):Connect(updateScale)
-end
-
--- HEADER
-local Header = create("Frame", {
-    Size = UDim2.new(1, 0, 0, 62),
-    BackgroundColor3 = C.Panel,
-    BorderSizePixel = 0
-}, Main)
-round(Header, 16)
-
-local HeaderLogo = create("ImageLabel", {
-    Size = UDim2.fromOffset(39, 39),
-    Position = UDim2.fromOffset(15, 11),
-    BackgroundTransparency = 1,
-    Image = "rbxassetid://" .. LOGO_ID
-}, Header)
-
-local HeaderName = create("TextLabel", {
-    Size = UDim2.fromOffset(180, 30),
-    Position = UDim2.fromOffset(62, 8),
-    BackgroundTransparency = 1,
-    Text = "DRX HUB",
-    TextColor3 = C.White,
-    Font = Enum.Font.GothamBlack,
-    TextSize = 21,
-    TextXAlignment = Enum.TextXAlignment.Left
-}, Header)
-
-local HeaderSub = create("TextLabel", {
-    Size = UDim2.fromOffset(180, 17),
-    Position = UDim2.fromOffset(63, 34),
-    BackgroundTransparency = 1,
-    Text = "DEAD RAILS • V2.0",
-    TextColor3 = C.Gray,
-    Font = Enum.Font.Gotham,
-    TextSize = 9,
-    TextXAlignment = Enum.TextXAlignment.Left
-}, Header)
-
-local Developer = create("TextLabel", {
-    Size = UDim2.fromOffset(150, 30),
-    Position = UDim2.new(1, -225, 0, 16),
-    BackgroundTransparency = 1,
-    Text = "DEVELOPER | RALZ",
-    TextColor3 = C.LightBlue,
-    Font = Enum.Font.GothamBold,
-    TextSize = 10
-}, Header)
-
--- MINIMIZE
-local Minimize = create("TextButton", {
-    Size = UDim2.fromOffset(34, 34),
-    Position = UDim2.new(1, -80, 0, 14),
-    BackgroundColor3 = C.Blue,
-    Text = "−",
-    TextColor3 = C.White,
-    Font = Enum.Font.GothamBold,
-    TextSize = 22
-}, Header)
-round(Minimize, 8)
-
--- CLOSE
-local Close = create("TextButton", {
-    Size = UDim2.fromOffset(34, 34),
-    Position = UDim2.new(1, -40, 0, 14),
-    BackgroundColor3 = C.Red,
-    Text = "X",
-    TextColor3 = C.White,
-    Font = Enum.Font.GothamBold,
-    TextSize = 14
-}, Header)
-round(Close, 8)
-
--- SIDEBAR
-local Sidebar = create("Frame", {
-    Size = UDim2.new(0, 205, 1, -75),
-    Position = UDim2.fromOffset(10, 68),
-    BackgroundColor3 = C.Panel,
-    BorderSizePixel = 0
-}, Main)
-round(Sidebar, 12)
-
--- CONTENT
-local Content = create("Frame", {
-    Size = UDim2.new(1, -230, 1, -75),
-    Position = UDim2.fromOffset(220, 68),
-    BackgroundColor3 = C.Panel,
-    BorderSizePixel = 0
-}, Main)
-round(Content, 12)
-
--- GREETING
-local Greeting = create("TextLabel", {
-    Size = UDim2.new(1, -20, 0, 55),
-    Position = UDim2.fromOffset(12, 10),
-    BackgroundTransparency = 1,
-    Text = "Welcome Back!\n" .. Player.DisplayName,
-    TextColor3 = C.White,
-    Font = Enum.Font.GothamBold,
-    TextSize = 15,
-    TextXAlignment = Enum.TextXAlignment.Left
-}, Sidebar)
-
-local MenuLabel = create("TextLabel", {
-    Size = UDim2.new(1, -20, 0, 24),
-    Position = UDim2.fromOffset(12, 73),
-    BackgroundTransparency = 1,
-    Text = "MAIN MENU",
-    TextColor3 = C.LightBlue,
-    Font = Enum.Font.GothamBold,
-    TextSize = 10,
-    TextXAlignment = Enum.TextXAlignment.Left
-}, Sidebar)
-
--- PAGE SYSTEM
-local CurrentPage = nil
-local FeatureButtons = {}
-local Lang = "ID"
-
-local Pages = {}
-
-local function clearPage()
-    for _, obj in ipairs(Content:GetChildren()) do
-        if obj.Name == "PageObject" then
-            obj:Destroy()
-        end
-    end
-end
-
-local function label(text, position, size, parent, fontSize)
-    return create("TextLabel", {
-        Name = "PageObject",
-        Size = size,
-        Position = position,
-        BackgroundTransparency = 1,
-        Text = text,
-        TextColor3 = C.White,
-        Font = Enum.Font.GothamBold,
-        TextSize = fontSize or 16,
-        TextXAlignment = Enum.TextXAlignment.Left
-    }, parent)
-end
-
-local function openPage(page, description)
-    CurrentPage = page
-    clearPage()
-
-    label(page,
-        UDim2.fromOffset(20, 15),
-        UDim2.new(1, -40, 0, 35),
-        Content, 22)
-
-    label(description,
-        UDim2.fromOffset(20, 53),
-        UDim2.new(1, -40, 0, 25),
-        Content, 11)
-
-    if page == "Dashboard" or page == "Menu Utama" then
-        local items = {
-            {id = "farm", name = "Auto Farm Bond"},
-            {id = "win", name = "Auto Win Dead Rails"},
-            {id = "coin", name = "Auto Infinite Coin"}
-        }
-
-        for i, item in ipairs(items) do
-            local y = 105 + (i - 1) * 83
-
-            local card = create("Frame", {
-                Name = "PageObject",
-                Size = UDim2.new(1, -40, 0, 68),
-                Position = UDim2.fromOffset(20, y),
-                BackgroundColor3 = C.Card,
-                BorderSizePixel = 0
-            }, Content)
-            round(card, 10)
-            outline(card, C.Blue, 0.75)
-
-            local itemName = label(
-                item.name,
-                UDim2.fromOffset(15, 8),
-                UDim2.new(1, -130, 0, 25),
-                card, 13
-            )
-
-            local status = label(
-                "UI Preview • Not connected",
-                UDim2.fromOffset(15, 36),
-                UDim2.new(1, -130, 0, 20),
-                card, 9
-            )
-            status.TextColor3 = C.Gray
-
-            local button = create("TextButton", {
-                Size = UDim2.fromOffset(95, 34),
-                Position = UDim2.new(1, -108, 0.5, -17),
-                BackgroundColor3 = C.Blue,
-                Text = "Preview",
-                TextColor3 = C.White,
-                Font = Enum.Font.GothamBold,
-                TextSize = 11
-            }, card)
-            round(button, 8)
-
-            button.MouseButton1Click:Connect(function()
-                status.Text = "No gameplay action connected"
-                status.TextColor3 = C.LightBlue
-            end)
-        end
-
-    elseif page == "Bring Item" then
-        local info = label(
-            Lang == "ID"
-                and "Halaman Bring Item"
-                or "Bring Item Page",
-            UDim2.fromOffset(20, 115),
-            UDim2.new(1, -40, 0, 35),
-            Content, 16
-        )
-        info.TextColor3 = C.LightBlue
-
-        local desc = label(
-            Lang == "ID"
-                and "Panel ini disediakan untuk pengembangan UI."
-                or "This panel is reserved for UI development.",
-            UDim2.fromOffset(20, 155),
-            UDim2.new(1, -40, 0, 45),
-            Content, 11
-        )
-        desc.TextColor3 = C.Gray
-
-    elseif page == "Settings" then
-        label(
-            Lang == "ID" and "Pengaturan Bahasa"
-                or "Language Settings",
-            UDim2.fromOffset(20, 115),
-            UDim2.new(1, -40, 0, 35),
-            Content, 15
-        )
-
-        local langButton = create("TextButton", {
-            Name = "PageObject",
-            Size = UDim2.fromOffset(220, 45),
-            Position = UDim2.fromOffset(20, 165),
-            BackgroundColor3 = C.Blue,
-            Text = Lang == "ID"
-                and "Bahasa Indonesia  ✓"
-                or "English  ✓",
-            TextColor3 = C.White,
-            Font = Enum.Font.GothamBold,
-            TextSize = 12
-        }, Content)
-        round(langButton, 8)
-
-        langButton.MouseButton1Click:Connect(function()
-            Lang = Lang == "ID" and "EN" or "ID"
-            openPage("Settings",
-                Lang == "ID"
-                and "Pilih bahasa tampilan."
-                or "Choose display language.")
-        end)
-
-        local note = label(
-            Lang == "ID"
-                and "Bahasa saat ini: " .. (Lang == "ID" and "Indonesia" or "English")
-                or "Current language: English",
-            UDim2.fromOffset(20, 220),
-            UDim2.new(1, -40, 0, 25),
-            Content, 11
-        )
-        note.TextColor3 = C.Gray
-    end
-end
-
--- TRANSLATIONS
-local T = {
-    ID = {
-        welcome = "Selamat Datang!",
-        menu = "MENU UTAMA",
-        dashboard = "Menu Utama",
-        farm = "Auto Farm Bond",
-        win = "Auto Win Dead Rails",
-        coin = "Auto Infinite Coin",
-        bring = "Bring Item",
-        settings = "Pengaturan",
-        description = "Pilih fitur yang ingin kamu lihat."
+local Themes = {
+    ["Electric Blue"] = {
+        Background = Color3.fromRGB(8, 13, 25),
+        Sidebar = Color3.fromRGB(12, 20, 37),
+        Panel = Color3.fromRGB(17, 28, 49),
+        Panel2 = Color3.fromRGB(23, 37, 61),
+        Accent = Color3.fromRGB(35, 130, 255),
+        Text = Color3.fromRGB(245, 249, 255),
+        Muted = Color3.fromRGB(148, 165, 190),
+        Border = Color3.fromRGB(38, 68, 105)
     },
-    EN = {
-        welcome = "Welcome Back!",
-        menu = "MAIN MENU",
-        dashboard = "Main Menu",
-        farm = "Auto Farm Bond",
-        win = "Auto Win Dead Rails",
-        coin = "Auto Infinite Coin",
-        bring = "Bring Item",
-        settings = "Settings",
-        description = "Select a feature to explore."
+
+    Purple = {
+        Background = Color3.fromRGB(15, 10, 29),
+        Sidebar = Color3.fromRGB(22, 15, 39),
+        Panel = Color3.fromRGB(31, 23, 52),
+        Panel2 = Color3.fromRGB(43, 31, 68),
+        Accent = Color3.fromRGB(155, 95, 255),
+        Text = Color3.fromRGB(250, 245, 255),
+        Muted = Color3.fromRGB(178, 160, 200),
+        Border = Color3.fromRGB(85, 58, 120)
+    },
+
+    Red = {
+        Background = Color3.fromRGB(25, 10, 14),
+        Sidebar = Color3.fromRGB(36, 14, 19),
+        Panel = Color3.fromRGB(49, 21, 28),
+        Panel2 = Color3.fromRGB(65, 28, 35),
+        Accent = Color3.fromRGB(255, 65, 85),
+        Text = Color3.fromRGB(255, 245, 247),
+        Muted = Color3.fromRGB(195, 155, 163),
+        Border = Color3.fromRGB(110, 47, 58)
+    },
+
+    Green = {
+        Background = Color3.fromRGB(8, 20, 17),
+        Sidebar = Color3.fromRGB(12, 29, 23),
+        Panel = Color3.fromRGB(17, 40, 31),
+        Panel2 = Color3.fromRGB(24, 53, 40),
+        Accent = Color3.fromRGB(40, 210, 135),
+        Text = Color3.fromRGB(240, 255, 247),
+        Muted = Color3.fromRGB(145, 185, 165),
+        Border = Color3.fromRGB(40, 95, 70)
     }
 }
 
-local function makeNav(text, y, callback)
-    local b = create("TextButton", {
-        Size = UDim2.new(1, -20, 0, 37),
-        Position = UDim2.fromOffset(10, y),
-        BackgroundColor3 = C.Card,
-        Text = "  " .. text,
-        TextColor3 = C.Gray,
-        TextSize = 11,
-        Font = Enum.Font.GothamMedium,
-        TextXAlignment = Enum.TextXAlignment.Left
-    }, Sidebar)
-    round(b, 7)
+local Language = "ID"
+local CurrentTheme = "Electric Blue"
+local CurrentPage = "Information"
 
-    b.MouseEnter:Connect(function()
-        animate(b, {BackgroundColor3 = C.Blue}, 0.15)
-    end)
+local function T(id)
+    local words = {
+        ID = {
+            Information = "Information",
+            MainMenu = "Main Menu",
+            BringItem = "Bring Item",
+            Setting = "Setting",
 
-    b.MouseLeave:Connect(function()
-        animate(b, {BackgroundColor3 = C.Card}, 0.15)
-    end)
+            InfoTitle = "Informasi DRX HUB",
+            InfoDesc = "Informasi developer dan kompatibilitas.",
+            Developer = "Developer",
+            Since = "Dibuat Sejak",
+            Game = "Game Tersedia",
+            Version = "Versi",
 
-    b.MouseButton1Click:Connect(callback)
-    return b
+            MainTitle = "Main Menu",
+            MainDesc = "Daftar fitur utama DRX HUB.",
+
+            Farm = "Auto Farm Bond",
+            FarmDesc = "Rekomendasi class: Cowboy.",
+            Win = "Auto Win",
+            WinDesc = "Fitur otomatis penyelesaian permainan.",
+            Coin = "Auto Infinite Coin",
+            CoinDesc = "Dupe Item / Sell Item.",
+
+            Demo = "UI DEMO",
+            DemoButton = "Lihat Status",
+            DemoMessage = "Fitur gameplay belum dihubungkan.",
+
+            BringTitle = "Bring Item",
+            BringDesc = "Pencarian katalog item.",
+            Search = "Cari nama item...",
+            NoCatalog = "Katalog item belum terhubung.",
+            SearchActive = "Pencarian aktif. Katalog belum tersedia.",
+
+            SettingTitle = "Pengaturan",
+            SettingDesc = "Ubah tampilan secara langsung.",
+            Theme = "Warna Tema",
+            Language = "Bahasa",
+            Active = "Aktif",
+
+            Minimized = "Dashboard disembunyikan.",
+            Closed = "DRX HUB ditutup."
+        },
+
+        EN = {
+            Information = "Information",
+            MainMenu = "Main Menu",
+            BringItem = "Bring Item",
+            Setting = "Setting",
+
+            InfoTitle = "DRX HUB Information",
+            InfoDesc = "Developer and compatibility information.",
+            Developer = "Developer",
+            Since = "Created Since",
+            Game = "Supported Game",
+            Version = "Version",
+
+            MainTitle = "Main Menu",
+            MainDesc = "DRX HUB main features.",
+
+            Farm = "Auto Farm Bond",
+            FarmDesc = "Recommended class: Cowboy.",
+            Win = "Auto Win",
+            WinDesc = "Automatic game completion feature.",
+            Coin = "Auto Infinite Coin",
+            CoinDesc = "Dupe Item / Sell Item.",
+
+            Demo = "UI DEMO",
+            DemoButton = "View Status",
+            DemoMessage = "Gameplay feature is not connected.",
+
+            BringTitle = "Bring Item",
+            BringDesc = "Search the item catalog.",
+            Search = "Search item name...",
+            NoCatalog = "Item catalog is not connected.",
+            SearchActive = "Search is active. Catalog is unavailable.",
+
+            SettingTitle = "Settings",
+            SettingDesc = "Change the appearance instantly.",
+            Theme = "Theme Color",
+            Language = "Language",
+            Active = "Active",
+
+            Minimized = "Dashboard minimized.",
+            Closed = "DRX HUB closed."
+        }
+    }
+
+    return words[Language][id] or id
 end
 
-local function refreshLanguage()
-    local t = T[Lang]
+local Theme = Themes[CurrentTheme]
 
-    Greeting.Text = t.welcome .. "\n" .. Player.DisplayName
-    MenuLabel.Text = t.menu
+--========================================================
+-- HELPERS
+--========================================================
 
-    FeatureButtons[1].Text = "  " .. t.dashboard
-    FeatureButtons[2].Text = "  " .. t.farm
-    FeatureButtons[3].Text = "  " .. t.win
-    FeatureButtons[4].Text = "  " .. t.coin
-    FeatureButtons[5].Text = "  " .. t.bring
-    FeatureButtons[6].Text = "  " .. t.settings
+local function Make(className, properties, parent)
+    local object = Instance.new(className)
 
-    if CurrentPage then
-        local page = CurrentPage
-        openPage(page, t.description)
+    for property, value in pairs(properties or {}) do
+        object[property] = value
+    end
+
+    object.Parent = parent
+    return object
+end
+
+local function AddCorner(parent, radius)
+    return Make("UICorner", {
+        CornerRadius = UDim.new(0, radius or 12)
+    }, parent)
+end
+
+local function AddStroke(parent, color, thickness)
+    return Make("UIStroke", {
+        Color = color or Theme.Border,
+        Thickness = thickness or 1,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    }, parent)
+end
+
+local function AddLabel(parent, text, size, position, dimensions, font)
+    return Make("TextLabel", {
+        BackgroundTransparency = 1,
+        Position = position,
+        Size = dimensions,
+        Text = text,
+        TextSize = size,
+        TextColor3 = Theme.Text,
+        Font = font or Enum.Font.Gotham,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        TextWrapped = true
+    }, parent)
+end
+
+local function Notify(message)
+    local Toast = Make("TextLabel", {
+        Size = UDim2.new(0.7, 0, 0, 42),
+        Position = UDim2.new(0.15, 0, 1, -65),
+        BackgroundColor3 = Theme.Panel2,
+        Text = message,
+        TextColor3 = Theme.Text,
+        TextSize = 13,
+        Font = Enum.Font.GothamSemibold,
+        TextWrapped = true,
+        ZIndex = 100
+    }, Gui)
+
+    AddCorner(Toast, 12)
+    AddStroke(Toast, Theme.Accent, 1)
+
+    Toast.BackgroundTransparency = 1
+    Toast.TextTransparency = 1
+
+    TweenService:Create(Toast, TweenInfo.new(0.2), {
+        BackgroundTransparency = 0,
+        TextTransparency = 0
+    }):Play()
+
+    task.delay(2.2, function()
+        if Toast.Parent then
+            TweenService:Create(Toast, TweenInfo.new(0.2), {
+                BackgroundTransparency = 1,
+                TextTransparency = 1
+            }):Play()
+
+            task.wait(0.25)
+            Toast:Destroy()
+        end
+    end)
+end
+
+--========================================================
+-- REMOVE OLD GUI
+--========================================================
+
+local OldGui = PlayerGui:FindFirstChild("DRX_HUB_V4")
+
+if OldGui then
+    OldGui:Destroy()
+end
+
+--========================================================
+-- SCREEN GUI
+--========================================================
+
+Gui = Make("ScreenGui", {
+    Name = "DRX_HUB_V4",
+    ResetOnSpawn = false,
+    IgnoreGuiInset = true,
+    DisplayOrder = 100
+}, PlayerGui)
+
+--========================================================
+-- MAIN WINDOW
+--========================================================
+
+local Main = Make("Frame", {
+    Name = "MainWindow",
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5),
+    Size = UDim2.fromScale(0.94, 0.84),
+    BackgroundColor3 = Theme.Background,
+    BorderSizePixel = 0,
+    ClipsDescendants = true
+}, Gui)
+
+AddCorner(Main, 16)
+AddStroke(Main, Theme.Border, 1.5)
+
+--========================================================
+-- HEADER
+--========================================================
+
+local Header = Make("Frame", {
+    Size = UDim2.new(1, 0, 0, 58),
+    BackgroundColor3 = Theme.Sidebar,
+    BorderSizePixel = 0
+}, Main)
+
+local HeaderTitle = AddLabel(
+    Header,
+    "DRX HUB  /  CONTROL PANEL",
+    17,
+    UDim2.new(0, 18, 0, 0),
+    UDim2.new(0.6, 0, 1, 0),
+    Enum.Font.GothamBlack
+)
+
+local HeaderVersion = AddLabel(
+    Header,
+    "V" .. CONFIG.Version,
+    11,
+    UDim2.new(0.63, 0, 0, 0),
+    UDim2.new(0.12, 0, 1, 0),
+    Enum.Font.GothamBold
+)
+
+HeaderVersion.TextColor3 = Theme.Accent
+
+local Minimize = Make("TextButton", {
+    Size = UDim2.fromOffset(38, 34),
+    Position = UDim2.new(1, -91, 0.5, -17),
+    BackgroundColor3 = Theme.Panel2,
+    Text = "−",
+    TextSize = 23,
+    Font = Enum.Font.GothamBold,
+    TextColor3 = Theme.Text,
+    AutoButtonColor = true
+}, Header)
+
+AddCorner(Minimize, 9)
+
+local Close = Make("TextButton", {
+    Size = UDim2.fromOffset(38, 34),
+    Position = UDim2.new(1, -45, 0.5, -17),
+    BackgroundColor3 = Color3.fromRGB(170, 42, 55),
+    Text = "×",
+    TextSize = 21,
+    Font = Enum.Font.GothamBold,
+    TextColor3 = Color3.new(1, 1, 1),
+    AutoButtonColor = true
+}, Header)
+
+AddCorner(Close, 9)
+
+--========================================================
+-- BODY
+--========================================================
+
+local Body = Make("Frame", {
+    Position = UDim2.new(0, 0, 0, 58),
+    Size = UDim2.new(1, 0, 1, -58),
+    BackgroundTransparency = 1
+}, Main)
+
+--========================================================
+-- SIDEBAR
+--========================================================
+
+local Sidebar = Make("Frame", {
+    Size = UDim2.new(0, 165, 1, 0),
+    BackgroundColor3 = Theme.Sidebar,
+    BorderSizePixel = 0
+}, Body)
+
+local SidebarLogo = AddLabel(
+    Sidebar,
+    "DRX HUB",
+    23,
+    UDim2.new(0, 16, 0, 19),
+    UDim2.new(1, -30, 0, 35),
+    Enum.Font.GothamBlack
+)
+
+SidebarLogo.TextColor3 = Theme.Accent
+
+AddLabel(
+    Sidebar,
+    "DEVELOPED BY RALZ",
+    9,
+    UDim2.new(0, 17, 0, 51),
+    UDim2.new(1, -25, 0, 20),
+    Enum.Font.GothamBold
+).TextColor3 = Theme.Muted
+
+local NavContainer = Make("Frame", {
+    Position = UDim2.new(0, 10, 0, 94),
+    Size = UDim2.new(1, -20, 0, 220),
+    BackgroundTransparency = 1
+}, Sidebar)
+
+local NavLayout = Make("UIListLayout", {
+    Padding = UDim.new(0, 9),
+    SortOrder = Enum.SortOrder.LayoutOrder
+}, NavContainer)
+
+local NavButtons = {}
+
+local MenuData = {
+    {"Information", 1},
+    {"MainMenu", 2},
+    {"BringItem", 3},
+    {"Setting", 4}
+}
+
+for _, data in ipairs(MenuData) do
+    local key = data[1]
+
+    local Button = Make("TextButton", {
+        Name = key,
+        Size = UDim2.new(1, 0, 0, 45),
+        BackgroundColor3 = Theme.Panel,
+        Text = "   " .. T(key),
+        TextColor3 = Theme.Muted,
+        TextSize = 12,
+        Font = Enum.Font.GothamBold,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        AutoButtonColor = false,
+        LayoutOrder = data[2]
+    }, NavContainer)
+
+    AddCorner(Button, 10)
+    NavButtons[key] = Button
+
+    Button.Activated:Connect(function()
+        CurrentPage = key
+        RefreshNavigation()
+        RenderPage()
+    end)
+end
+
+--========================================================
+-- CONTENT AREA
+--========================================================
+
+local Content = Make("Frame", {
+    Position = UDim2.new(0, 165, 0, 0),
+    Size = UDim2.new(1, -165, 1, 0),
+    BackgroundColor3 = Theme.Background,
+    BorderSizePixel = 0
+}, Body)
+
+local PageScroll = Make("ScrollingFrame", {
+    Position = UDim2.new(0, 14, 0, 12),
+    Size = UDim2.new(1, -28, 1, -24),
+    BackgroundTransparency = 1,
+    BorderSizePixel = 0,
+    ScrollBarThickness = 4,
+    ScrollBarImageColor3 = Theme.Accent,
+    CanvasSize = UDim2.new(0, 0, 0, 0),
+    AutomaticCanvasSize = Enum.AutomaticSize.Y
+}, Content)
+
+local PageLayout = Make("UIListLayout", {
+    Padding = UDim.new(0, 11),
+    SortOrder = Enum.SortOrder.LayoutOrder
+}, PageScroll)
+
+local PagePadding = Make("UIPadding", {
+    PaddingBottom = UDim.new(0, 12),
+    PaddingRight = UDim.new(0, 5)
+}, PageScroll)
+
+--========================================================
+-- PAGE HELPERS
+--========================================================
+
+local function ClearPage()
+    for _, child in ipairs(PageScroll:GetChildren()) do
+        if child ~= PageLayout and child ~= PagePadding then
+            child:Destroy()
+        end
     end
 end
 
-FeatureButtons[1] = makeNav("Menu Utama", 108, function()
-    openPage(T[Lang].dashboard, T[Lang].description)
-end)
+local function AddPageHeading(title, description)
+    local Frame = Make("Frame", {
+        Size = UDim2.new(1, -5, 0, 66),
+        BackgroundTransparency = 1
+    }, PageScroll)
 
-FeatureButtons[2] = makeNav("Auto Farm Bond", 151, function()
-    openPage(T[Lang].farm, "UI Preview - No gameplay action.")
-end)
+    AddLabel(
+        Frame,
+        title,
+        22,
+        UDim2.new(0, 0, 0, 0),
+        UDim2.new(1, 0, 0, 34),
+        Enum.Font.GothamBlack
+    )
 
-FeatureButtons[3] = makeNav("Auto Win Dead Rails", 194, function()
-    openPage(T[Lang].win, "UI Preview - No gameplay action.")
-end)
+    local desc = AddLabel(
+        Frame,
+        description,
+        11,
+        UDim2.new(0, 0, 0, 34),
+        UDim2.new(1, 0, 0, 25)
+    )
 
-FeatureButtons[4] = makeNav("Auto Infinite Coin", 237, function()
-    openPage(T[Lang].coin, "UI Preview - No gameplay action.")
-end)
+    desc.TextColor3 = Theme.Muted
+end
 
-FeatureButtons[5] = makeNav("Bring Item", 280, function()
-    openPage(T[Lang].bring, "Item interface.")
-end)
+local function AddInfoCard(title, value)
+    local Card = Make("Frame", {
+        Size = UDim2.new(1, -5, 0, 74),
+        BackgroundColor3 = Theme.Panel,
+        BorderSizePixel = 0
+    }, PageScroll)
 
-FeatureButtons[6] = makeNav("Settings", 323, function()
-    openPage("Settings", "Language settings.")
-end)
+    AddCorner(Card, 11)
+    AddStroke(Card)
 
--- LANGUAGE QUICK SWITCH
-local LanguageButton = create("TextButton", {
-    Size = UDim2.new(1, -20, 0, 34),
-    Position = UDim2.fromOffset(10, 374),
-    BackgroundColor3 = C.Blue,
-    Text = "LANGUAGE: INDONESIA",
-    TextColor3 = C.White,
-    Font = Enum.Font.GothamBold,
-    TextSize = 10
-}, Sidebar)
-round(LanguageButton, 8)
+    local titleLabel = AddLabel(
+        Card,
+        title,
+        11,
+        UDim2.new(0, 14, 0, 8),
+        UDim2.new(1, -25, 0, 20),
+        Enum.Font.GothamSemibold
+    )
 
-LanguageButton.MouseButton1Click:Connect(function()
-    Lang = Lang == "ID" and "EN" or "ID"
-    LanguageButton.Text = Lang == "ID"
-        and "LANGUAGE: INDONESIA"
-        or "LANGUAGE: ENGLISH"
-    refreshLanguage()
-end)
+    titleLabel.TextColor3 = Theme.Muted
 
--- FLOATING LOGO
-local Floating = create("ImageButton", {
-    Name = "DRX_FLOATING_LOGO",
-    Size = UDim2.fromOffset(62, 62),
-    Position = UDim2.new(0.82, 0, 0.43, 0),
-    BackgroundColor3 = C.Panel,
-    Image = "rbxassetid://" .. LOGO_ID,
-    ScaleType = Enum.ScaleType.Fit,
+    AddLabel(
+        Card,
+        value,
+        15,
+        UDim2.new(0, 14, 0, 30),
+        UDim2.new(1, -25, 0, 32),
+        Enum.Font.GothamBold
+    )
+end
+
+local function AddFeatureCard(title, description)
+    local Card = Make("Frame", {
+        Size = UDim2.new(1, -5, 0, 112),
+        BackgroundColor3 = Theme.Panel,
+        BorderSizePixel = 0
+    }, PageScroll)
+
+    AddCorner(Card, 11)
+    AddStroke(Card)
+
+    AddLabel(
+        Card,
+        title,
+        14,
+        UDim2.new(0, 14, 0, 9),
+        UDim2.new(0.68, 0, 0, 25),
+        Enum.Font.GothamBold
+    )
+
+    local Status = Make("TextLabel", {
+        Size = UDim2.fromOffset(85, 23),
+        Position = UDim2.new(1, -98, 0, 10),
+        BackgroundColor3 = Theme.Panel2,
+        Text = T("Demo"),
+        TextColor3 = Theme.Accent,
+        TextSize = 9,
+        Font = Enum.Font.GothamBold
+    }, Card)
+
+    AddCorner(Status, 7)
+
+    local desc = AddLabel(
+        Card,
+        description,
+        11,
+        UDim2.new(0, 14, 0, 38),
+        UDim2.new(1, -25, 0, 24)
+    )
+
+    desc.TextColor3 = Theme.Muted
+
+    local Button = Make("TextButton", {
+        Size = UDim2.fromOffset(105, 27),
+        Position = UDim2.new(0, 14, 1, -36),
+        BackgroundColor3 = Theme.Accent,
+        Text = T("DemoButton"),
+        TextColor3 = Color3.new(1, 1, 1),
+        TextSize = 10,
+        Font = Enum.Font.GothamBold
+    }, Card)
+
+    AddCorner(Button, 7)
+
+    Button.Activated:Connect(function()
+        Notify(T("DemoMessage"))
+    end)
+end
+
+local function AddSettingButton(parent, text, callback, selected)
+    local Button = Make("TextButton", {
+        Size = UDim2.new(1, -12, 0, 34),
+        BackgroundColor3 = selected and Theme.Accent or Theme.Panel2,
+        Text = text,
+        TextColor3 = Theme.Text,
+        TextSize = 11,
+        Font = Enum.Font.GothamSemibold,
+        AutoButtonColor = true
+    }, parent)
+
+    AddCorner(Button, 8)
+
+    Button.Activated:Connect(callback)
+    return Button
+end
+
+--========================================================
+-- NAVIGATION REFRESH
+--========================================================
+
+function RefreshNavigation()
+    for key, button in pairs(NavButtons) do
+        button.Text = "   " .. T(key)
+
+        if key == CurrentPage then
+            button.BackgroundColor3 = Theme.Accent
+            button.TextColor3 = Color3.new(1, 1, 1)
+        else
+            button.BackgroundColor3 = Theme.Panel
+            button.TextColor3 = Theme.Muted
+        end
+    end
+end
+
+--========================================================
+-- PAGE RENDERING
+--========================================================
+
+function RenderPage()
+    ClearPage()
+
+    if CurrentPage == "Information" then
+
+        AddPageHeading(T("InfoTitle"), T("InfoDesc"))
+
+        AddInfoCard(T("Developer"), CONFIG.Developer)
+        AddInfoCard(T("Since"), CONFIG.Since)
+        AddInfoCard(T("Game"), CONFIG.SupportedGame)
+        AddInfoCard(T("Version"), CONFIG.Version)
+
+    elseif CurrentPage == "MainMenu" then
+
+        AddPageHeading(T("MainTitle"), T("MainDesc"))
+
+        AddFeatureCard(T("Farm"), T("FarmDesc"))
+        AddFeatureCard(T("Win"), T("WinDesc"))
+        AddFeatureCard(T("Coin"), T("CoinDesc"))
+
+    elseif CurrentPage == "BringItem" then
+
+        AddPageHeading(T("BringTitle"), T("BringDesc"))
+
+        local SearchCard = Make("Frame", {
+            Size = UDim2.new(1, -5, 0, 125),
+            BackgroundColor3 = Theme.Panel,
+            BorderSizePixel = 0
+        }, PageScroll)
+
+        AddCorner(SearchCard, 11)
+        AddStroke(SearchCard)
+
+        local SearchBox = Make("TextBox", {
+            Position = UDim2.new(0, 13, 0, 15),
+            Size = UDim2.new(1, -26, 0, 39),
+            BackgroundColor3 = Theme.Panel2,
+            PlaceholderText = T("Search"),
+            PlaceholderColor3 = Theme.Muted,
+            Text = "",
+            TextColor3 = Theme.Text,
+            TextSize = 12,
+            Font = Enum.Font.Gotham,
+            ClearTextOnFocus = false
+        }, SearchCard)
+
+        AddCorner(SearchBox, 9)
+
+        local SearchStatus = AddLabel(
+            SearchCard,
+            T("NoCatalog"),
+            11,
+            UDim2.new(0, 14, 0, 67),
+            UDim2.new(1, -25, 0, 36)
+        )
+
+        SearchStatus.TextColor3 = Theme.Muted
+
+        SearchBox:GetPropertyChangedSignal("Text"):Connect(function()
+            if SearchBox.Text == "" then
+                SearchStatus.Text = T("NoCatalog")
+            else
+                SearchStatus.Text = T("SearchActive")
+            end
+        end)
+
+    elseif CurrentPage == "Setting" then
+
+        AddPageHeading(T("SettingTitle"), T("SettingDesc"))
+
+        -- THEME SETTINGS
+        local ThemeCard = Make("Frame", {
+            Size = UDim2.new(1, -5, 0, 225),
+            BackgroundColor3 = Theme.Panel,
+            BorderSizePixel = 0
+        }, PageScroll)
+
+        AddCorner(ThemeCard, 11)
+        AddStroke(ThemeCard)
+
+        AddLabel(
+            ThemeCard,
+            T("Theme"),
+            14,
+            UDim2.new(0, 14, 0, 10),
+            UDim2.new(1, -25, 0, 25),
+            Enum.Font.GothamBold
+        )
+
+        local ThemeList = Make("Frame", {
+            Position = UDim2.new(0, 12, 0, 43),
+            Size = UDim2.new(1, -24, 0, 170),
+            BackgroundTransparency = 1
+        }, ThemeCard)
+
+        Make("UIListLayout", {
+            Padding = UDim.new(0, 7),
+            SortOrder = Enum.SortOrder.LayoutOrder
+        }, ThemeList)
+
+        for _, name in ipairs({
+            "Electric Blue",
+            "Purple",
+            "Red",
+            "Green"
+        }) do
+            AddSettingButton(
+                ThemeList,
+                name .. (CurrentTheme == name and "  ✓" or ""),
+                function()
+                    CurrentTheme = name
+                    Theme = Themes[CurrentTheme]
+
+                    ApplyTheme()
+                    RenderPage()
+                    RefreshNavigation()
+
+                    Notify("Theme: " .. name)
+                end,
+                CurrentTheme == name
+            )
+        end
+
+        -- LANGUAGE SETTINGS
+        local LanguageCard = Make("Frame", {
+            Size = UDim2.new(1, -5, 0, 125),
+            BackgroundColor3 = Theme.Panel,
+            BorderSizePixel = 0
+        }, PageScroll)
+
+        AddCorner(LanguageCard, 11)
+        AddStroke(LanguageCard)
+
+        AddLabel(
+            LanguageCard,
+            T("Language"),
+            14,
+            UDim2.new(0, 14, 0, 9),
+            UDim2.new(1, -25, 0, 25),
+            Enum.Font.GothamBold
+        )
+
+        local LanguageList = Make("Frame", {
+            Position = UDim2.new(0, 12, 0, 43),
+            Size = UDim2.new(1, -24, 0, 75),
+            BackgroundTransparency = 1
+        }, LanguageCard)
+
+        Make("UIListLayout", {
+            FillDirection = Enum.FillDirection.Horizontal,
+            Padding = UDim.new(0, 8),
+            SortOrder = Enum.SortOrder.LayoutOrder
+        }, LanguageList)
+
+        for _, code in ipairs({"ID", "EN"}) do
+            local Button = Make("TextButton", {
+                Size = UDim2.new(0.5, -4, 0, 38),
+                BackgroundColor3 = Language == code
+                    and Theme.Accent or Theme.Panel2,
+                Text = code == "ID" and "Indonesia" or "English",
+                TextColor3 = Theme.Text,
+                TextSize = 11,
+                Font = Enum.Font.GothamBold
+            }, LanguageList)
+
+            AddCorner(Button, 8)
+
+            Button.Activated:Connect(function()
+                Language = code
+
+                RenderPage()
+                RefreshNavigation()
+
+                Notify("Language: " .. code)
+            end)
+        end
+    end
+
+    PageScroll.CanvasPosition = Vector2.new(0, 0)
+end
+
+--========================================================
+-- APPLY THEME
+--========================================================
+
+function ApplyTheme()
+    Main.BackgroundColor3 = Theme.Background
+    Header.BackgroundColor3 = Theme.Sidebar
+    Sidebar.BackgroundColor3 = Theme.Sidebar
+    Content.BackgroundColor3 = Theme.Background
+
+    SidebarLogo.TextColor3 = Theme.Accent
+    HeaderTitle.TextColor3 = Theme.Text
+    HeaderVersion.TextColor3 = Theme.Accent
+
+    PageScroll.ScrollBarImageColor3 = Theme.Accent
+
+    RefreshNavigation()
+end
+
+--========================================================
+-- FLOATING TEXT LOGO
+--========================================================
+
+local FloatingLogo = Make("TextButton", {
+    Name = "DRX_FLOATING_TEXT",
+    Size = UDim2.fromOffset(116, 48),
+    Position = UDim2.new(0.76, 0, 0.48, 0),
+    BackgroundColor3 = Theme.Panel,
+    Text = "DRX HUB",
+    TextColor3 = Theme.Text,
+    TextSize = 17,
+    Font = Enum.Font.GothamBlack,
+    AutoButtonColor = false,
     Visible = false,
-    AutoButtonColor = true
+    ZIndex = 50
 }, Gui)
-round(Floating, 18)
-outline(Floating, C.Blue, 0)
 
--- MINIMIZE
-Minimize.MouseButton1Click:Connect(function()
+AddCorner(FloatingLogo, 13)
+
+local LogoStroke = AddStroke(
+    FloatingLogo,
+    Theme.Accent,
+    2
+)
+
+-- Logo glow
+task.spawn(function()
+    while Gui.Parent do
+        TweenService:Create(
+            LogoStroke,
+            TweenInfo.new(1, Enum.EasingStyle.Sine),
+            {Transparency = 0.6}
+        ):Play()
+
+        task.wait(1)
+
+        TweenService:Create(
+            LogoStroke,
+            TweenInfo.new(1, Enum.EasingStyle.Sine),
+            {Transparency = 0}
+        ):Play()
+
+        task.wait(1)
+    end
+end)
+
+--========================================================
+-- LOGO DRAG SYSTEM
+--========================================================
+
+local Dragging = false
+local DragMoved = false
+local DragStart = nil
+local StartPosition = nil
+local ActiveInput = nil
+
+FloatingLogo.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch then
+
+        Dragging = true
+        DragMoved = false
+        ActiveInput = input
+
+        DragStart = input.Position
+        StartPosition = FloatingLogo.AbsolutePosition
+    end
+end)
+
+UIS.InputChanged:Connect(function(input)
+    if not Dragging then return end
+
+    if input.UserInputType == Enum.UserInputType.MouseMovement
+    or input.UserInputType == Enum.UserInputType.Touch then
+
+        local delta = input.Position - DragStart
+
+        if math.abs(delta.X) > 5 or math.abs(delta.Y) > 5 then
+            DragMoved = true
+        end
+
+        if DragMoved then
+            local camera = workspace.CurrentCamera
+            local viewport = camera and camera.ViewportSize
+                or Vector2.new(800, 600)
+
+            local x = math.clamp(
+                StartPosition.X + delta.X,
+                0,
+                viewport.X - FloatingLogo.AbsoluteSize.X
+            )
+
+            local y = math.clamp(
+                StartPosition.Y + delta.Y,
+                0,
+                viewport.Y - FloatingLogo.AbsoluteSize.Y
+            )
+
+            FloatingLogo.Position = UDim2.fromOffset(x, y)
+        end
+    end
+end)
+
+UIS.InputEnded:Connect(function(input)
+    if not Dragging or not ActiveInput then return end
+
+    local isTouchEnd =
+        ActiveInput.UserInputType == Enum.UserInputType.Touch
+        and input.UserInputType == Enum.UserInputType.Touch
+
+    local isMouseEnd =
+        ActiveInput.UserInputType == Enum.UserInputType.MouseButton1
+        and input.UserInputType == Enum.UserInputType.MouseButton1
+
+    if isTouchEnd or isMouseEnd then
+        if not DragMoved then
+            Main.Visible = true
+            FloatingLogo.Visible = false
+        end
+
+        Dragging = false
+        ActiveInput = nil
+    end
+end)
+
+--========================================================
+-- MINIMIZE / CLOSE
+--========================================================
+
+Minimize.Activated:Connect(function()
     Main.Visible = false
-    Floating.Visible = true
+    FloatingLogo.Visible = true
+    Notify(T("Minimized"))
 end)
 
--- RESTORE
-Floating.MouseButton1Click:Connect(function()
-    Main.Visible = true
-    Floating.Visible = false
-end)
-
--- CLOSE ALL
-Close.MouseButton1Click:Connect(function()
+Close.Activated:Connect(function()
     Gui:Destroy()
 end)
 
--- DEFAULT PAGE
-openPage("Dashboard", T[Lang].description)
+--========================================================
+-- RESPONSIVE LAYOUT
+--========================================================
 
-print("DRX HUB V2.0 | Developer Ralz | Loaded")
+local function UpdateResponsive()
+    local camera = workspace.CurrentCamera
+    if not camera then return end
+
+    local width = camera.ViewportSize.X
+    local sidebarWidth = width < 600 and 112 or 165
+
+    Sidebar.Size = UDim2.new(0, sidebarWidth, 1, 0)
+    Content.Position = UDim2.new(0, sidebarWidth, 0, 0)
+    Content.Size = UDim2.new(1, -sidebarWidth, 1, 0)
+
+    if width < 600 then
+        SidebarLogo.TextSize = 18
+
+        for _, button in pairs(NavButtons) do
+            button.TextSize = 10
+        end
+
+        HeaderTitle.TextSize = 13
+    else
+        SidebarLogo.TextSize = 23
+
+        for _, button in pairs(NavButtons) do
+            button.TextSize = 12
+        end
+
+        HeaderTitle.TextSize = 17
+    end
+end
+
+if workspace.CurrentCamera then
+    workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(
+        UpdateResponsive
+    )
+end
+
+--========================================================
+-- START
+--========================================================
+
+ApplyTheme()
+UpdateResponsive()
+RefreshNavigation()
+RenderPage()
+
+print("DRX HUB V" .. CONFIG.Version .. " loaded successfully.")
