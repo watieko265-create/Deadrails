@@ -1,5 +1,5 @@
 --========================================================
--- DRX HUB V5.0 | KUDA PETIR UI + BACKEND FUNCTIONAL
+-- DRX HUB V5.0 | KUDA PETIR UI + AUTO OBLIGASI BACKEND
 -- Developer: Ralz
 -- Toggle switch | Daftar item | Animasi | Mobile + PC
 --========================================================
@@ -10,6 +10,8 @@ local TweenService = game:GetService("TweenService")
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Lighting = game:GetService("Lighting")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
 
 local Player = Players.LocalPlayer
 local PlayerGui = Player:WaitForChild("PlayerGui")
@@ -50,28 +52,28 @@ local Words = {
         InfoTitle = "Informasi DRX HUB", InfoDesc = "Informasi developer dan kompatibilitas.",
         Developer = "Developer", Since = "Dibuat Sejak", Game = "Game Tersedia", Version = "Versi",
         MainTitle = "Main Menu", MainDesc = "Geser tombol untuk menyalakan fitur.",
-        Farm = "Auto obligasi", FarmDesc = "Rekomendasi class: Cowboy.",
+        Farm = "Auto obligasi", FarmDesc = "Cowboy + Solo Nightmare + Kuda + Auto Hop.",
         Win = "Auto Win", WinDesc = "Penyelesaian permainan otomatis.",
         Coin = "Auto Infinite Coin", CoinDesc = "Dupe Item / Sell Item.",
         BringTitle = "Bring Item", BringDesc = "Pilih item lalu tekan Bring.",
         Search = "Cari nama item...", NotFound = "Item tidak ditemukan.",
         SettingTitle = "Pengaturan", SettingDesc = "Ubah tampilan secara langsung.",
         Theme = "Warna Tema", Language = "Bahasa",
-        Demo = "(demo, belum terhubung ke game)", Loading = "Memuat..."
+        Demo = "(aktif)", Loading = "Memuat..."
     },
     EN = {
         Information = "Information", MainMenu = "Main Menu", BringItem = "Bring Item", Setting = "Setting",
         InfoTitle = "DRX HUB Information", InfoDesc = "Developer and compatibility information.",
         Developer = "Developer", Since = "Created Since", Game = "Supported Game", Version = "Version",
         MainTitle = "Main Menu", MainDesc = "Slide a switch to turn a feature on.",
-        Farm = "Auto obligasi", FarmDesc = "Recommended class: Cowboy.",
+        Farm = "Auto obligasi", FarmDesc = "Cowboy + Solo Nightmare + Horse + Auto Hop.",
         Win = "Auto Win", WinDesc = "Automatic game completion.",
         Coin = "Auto Infinite Coin", CoinDesc = "Dupe Item / Sell Item.",
         BringTitle = "Bring Item", BringDesc = "Pick an item and press Bring.",
         Search = "Search item name...", NotFound = "No item found.",
         SettingTitle = "Settings", SettingDesc = "Change the appearance instantly.",
         Theme = "Theme Color", Language = "Language",
-        Demo = "(demo, not connected to the game)", Loading = "Loading..."
+        Demo = "(active)", Loading = "Loading..."
     }
 }
 
@@ -196,6 +198,7 @@ Corner(Main, 18)
 local MainScale = Make("UIScale", {Scale = 0.7}, Main)
 Make("UISizeConstraint", {MaxSize = Vector2.new(780, 500)}, Main)
 
+-- garis tepi bercahaya yang berputar
 local MainStroke = Stroke(Main, "Accent", 2)
 local Spin = Make("UIGradient", {
     Transparency = NumberSequence.new({
@@ -215,6 +218,7 @@ local Bolt = Label(Header, "⚡", 20, UDim2.new(0, 47, 0, 0), UDim2.new(0, 22, 1
 local HeaderTitle = Label(Header, "DRX HUB", 19, UDim2.new(0, 74, 0, 0),
     UDim2.new(1, -175, 1, 0), Enum.Font.GothamBlack)
 
+-- kuda berlari (naik turun)
 TweenService:Create(Horse, TweenInfo.new(0.35, Enum.EasingStyle.Sine,
     Enum.EasingDirection.InOut, -1, true), {Position = UDim2.new(0, 12, 0, -5), Rotation = -8}):Play()
 
@@ -287,10 +291,14 @@ local function Lightning()
 end
 
 --========================================================
--- BACKEND FUNCTIONS (AUTO OBLIGASI, WIN, COIN, BRING)
+-- BACKEND AUTO OBLIGASI (COWBOY + SOLO NIGHTMARE + KUDA)
 --========================================================
-local FarmRuntime = {
-    running = false,
+local Runtime = {
+    Farm = false,
+    Win = false,
+    Coin = false,
+    lobbyThread = nil,
+    farmThread = nil,
     lockConn = nil,
     lockCF = nil,
     lockOn = false,
@@ -302,99 +310,11 @@ local FarmRuntime = {
     sessionStartBonds = 0,
     verifiedBonds = 0,
     claimedBonds = 0,
-    targetsKilled = 0,
+    hopScheduled = false,
+    lastBondNotify = 0,
 }
-local WinRuntime = { running = false, thread = nil }
-local CoinRuntime = { running = false, thread = nil }
 
-local function InLobby()
-    return workspace:FindFirstChild("TeleportZones") ~= nil
-        or workspace:FindFirstChild("BondProductOptions") ~= nil
-end
-
-local function GetChar()
-    local char = Player.Character
-    if char then
-        return char, char:FindFirstChild("HumanoidRootPart"), char:FindFirstChildOfClass("Humanoid")
-    end
-    return nil, nil, nil
-end
-
-local function SetNoclip(state)
-    local char = GetChar()
-    if not char then return end
-    for _, p in ipairs(char:GetDescendants()) do
-        if p:IsA("BasePart") then
-            pcall(function() p.CanCollide = not state end)
-        end
-    end
-end
-
-local function StartLock(cf)
-    FarmRuntime.lockCF = cf
-    FarmRuntime.lockOn = true
-    if not FarmRuntime.lockConn then
-        FarmRuntime.lockConn = RunService.Heartbeat:Connect(function()
-            if FarmRuntime.lockOn and FarmRuntime.lockCF then
-                local _, hrp = GetChar()
-                if hrp then
-                    hrp.CFrame = FarmRuntime.lockCF
-                    hrp.Velocity = Vector3.zero
-                    hrp.RotVelocity = Vector3.zero
-                end
-            end
-        end)
-    end
-end
-
-local function StopLock()
-    FarmRuntime.lockOn = false
-    FarmRuntime.lockCF = nil
-    if FarmRuntime.lockConn then
-        pcall(function() FarmRuntime.lockConn:Disconnect() end)
-        FarmRuntime.lockConn = nil
-    end
-end
-
-local function StopMovement()
-    StopLock()
-    local char, hrp, hum = GetChar()
-    if hrp then
-        hrp.Anchored = false
-        hrp.Velocity = Vector3.zero
-        hrp.RotVelocity = Vector3.zero
-    end
-    if hum then
-        hum.PlatformStand = false
-        hum.Sit = false
-    end
-end
-
-local function SmoothFlyTo(targetPos, duration)
-    local char, hrp = GetChar()
-    if not char or not hrp then return false end
-    SetNoclip(true)
-    local startPos = hrp.Position
-    if (targetPos - startPos).Magnitude < 1 then return true end
-    local dur = duration or math.clamp((targetPos - startPos).Magnitude / 4000, 0.12, 0.4)
-    local look = CFrame.lookAt(targetPos, targetPos + Vector3.new(0, 0, -1))
-    local targetCF = CFrame.new(targetPos) * (look - look.Position)
-    local t0 = os.clock()
-    while os.clock() - t0 < dur do
-        if not FarmRuntime.running and not WinRuntime.running then break end
-        local c, r = GetChar()
-        if not c or not r then break end
-        local alpha = math.clamp((os.clock() - t0) / dur, 0, 1)
-        local eased = 1 - (1 - alpha) * (1 - alpha)
-        r.CFrame = r.CFrame:Lerp(targetCF, math.clamp(eased * 0.45 + 0.12, 0, 1))
-        RunService.Heartbeat:Wait()
-    end
-    local _, r = GetChar()
-    if r then r.CFrame = targetCF end
-    return true
-end
-
--- ECS setup
+-- ECS Setup
 local ECS = { ready = false }
 pcall(function()
     local w = require(RS.Shared.Universe.ECS.world)
@@ -423,6 +343,125 @@ pcall(function()
         :WaitForChild("C_ActivateObject", 4)
 end)
 
+local function IsLobby()
+    return workspace:FindFirstChild("TeleportZones") ~= nil
+        or workspace:FindFirstChild("BondProductOptions") ~= nil
+end
+
+local function GetChar()
+    local char = Player.Character
+    if char then
+        return char, char:FindFirstChild("HumanoidRootPart"), char:FindFirstChildOfClass("Humanoid")
+    end
+    return nil, nil, nil
+end
+
+local function SetNoclip(on)
+    local char = GetChar()
+    if not char then return end
+    for _, p in ipairs(char:GetDescendants()) do
+        if p:IsA("BasePart") then pcall(function() p.CanCollide = not on end) end
+    end
+end
+
+-- Heartbeat Lock: anti rubberband & anti game paused
+local function StartLock(cf)
+    Runtime.lockCF = cf
+    Runtime.lockOn = true
+    if not Runtime.lockConn then
+        Runtime.lockConn = RunService.Heartbeat:Connect(function()
+            if Runtime.lockOn and Runtime.lockCF then
+                local _, hrp = GetChar()
+                if hrp then
+                    hrp.Anchored = false
+                    hrp.CFrame = Runtime.lockCF
+                    hrp.Velocity = Vector3.zero
+                    hrp.RotVelocity = Vector3.zero
+                    hrp.AssemblyLinearVelocity = Vector3.zero
+                end
+            end
+        end)
+    end
+end
+
+local function StopLock()
+    Runtime.lockOn = false
+    Runtime.lockCF = nil
+    if Runtime.lockConn then
+        pcall(function() Runtime.lockConn:Disconnect() end)
+        Runtime.lockConn = nil
+    end
+end
+
+local function FastTeleport(targetPos, duration)
+    local char, hrp = GetChar()
+    if not char or not hrp then return false end
+    SetNoclip(true)
+    local startPos = hrp.Position
+    if (targetPos - startPos).Magnitude < 1 then return true end
+    local dur = duration or math.clamp((targetPos - startPos).Magnitude / 8000, 0.05, 0.22)
+    local look = CFrame.lookAt(targetPos, targetPos + Vector3.new(0, 0, -1))
+    local targetCF = CFrame.new(targetPos) * (look - look.Position)
+    local t0 = os.clock()
+    while os.clock() - t0 < dur do
+        if not Runtime.Farm and not Runtime.Win then break end
+        local c, r = GetChar()
+        if not c or not r then break end
+        local alpha = math.clamp((os.clock() - t0) / dur, 0, 1)
+        local eased = 1 - (1 - alpha) * (1 - alpha)
+        r.CFrame = r.CFrame:Lerp(targetCF, math.clamp(eased * 0.7 + 0.3, 0, 1))
+        RunService.Heartbeat:Wait()
+    end
+    local _, r = GetChar()
+    if r then
+        r.CFrame = targetCF
+        r.Velocity = Vector3.zero
+        r.RotVelocity = Vector3.zero
+    end
+    return true
+end
+
+-- Tampilan Bond Didapat
+local BondPopupGui
+local function ShowBondObtained(amount, total)
+    Notify("💎 Bond didapat: +" .. amount .. " | Total sesi: " .. total)
+    if not BondPopupGui or not BondPopupGui.Parent then
+        BondPopupGui = Make("ScreenGui", {
+            Name = "DRX_BondPopup", ResetOnSpawn = false, IgnoreGuiInset = true,
+            DisplayOrder = 120
+        }, PlayerGui)
+    end
+    local old = BondPopupGui:FindFirstChild("BondTag")
+    if old then old:Destroy() end
+    local tag = Make("Frame", {
+        Name = "BondTag",
+        AnchorPoint = Vector2.new(0.5, 0),
+        Position = UDim2.new(0.5, 0, 0.08, 0),
+        Size = UDim2.fromOffset(240, 46),
+        BackgroundColor3 = rgb(12, 20, 37),
+        BorderSizePixel = 0,
+        ZIndex = 200
+    }, BondPopupGui)
+    Corner(tag, 12)
+    local stroke = Make("UIStroke", {Thickness = 2, Color = rgb(255, 215, 0)}, tag)
+    local lbl = Make("TextLabel", {
+        Size = UDim2.new(1, -10, 1, 0), Position = UDim2.new(0, 5, 0, 0),
+        BackgroundTransparency = 1, Text = "💎 BOND DIDAPAT +" .. amount .. " (Total: " .. total .. ")",
+        TextColor3 = rgb(255, 215, 0), TextSize = 13, Font = Enum.Font.GothamBold,
+        TextScaled = false
+    }, tag)
+    task.delay(2.0, function()
+        if tag and tag.Parent then
+            Tween(tag, 0.3, {BackgroundTransparency = 1})
+            Tween(stroke, 0.3, {Transparency = 1})
+            Tween(lbl, 0.3, {TextTransparency = 1})
+            task.wait(0.35)
+            if tag then tag:Destroy() end
+        end
+    end)
+end
+
+-- Inventory Read-Only
 local function ReadSack()
     if not ECS.ready then return nil end
     local ok, sack = pcall(function()
@@ -467,25 +506,165 @@ local function InventorySnapshot()
         return CountBondsInSack(sack), CountTotalInSack(sack), "ECS.Sack"
     end
     local attr = Player:GetAttribute("Bonds") or Player:GetAttribute("Bond") or Player:GetAttribute("bond")
-    if type(attr) == "number" then
-        return attr, attr, "Attribute"
-    end
+    if type(attr) == "number" then return attr, attr, "Attribute" end
     return 0, 0, "unknown"
 end
 
 local function SyncVerifiedBonds()
     local now, _, src = InventorySnapshot()
-    if src == "unknown" then return now end
-    FarmRuntime.verifiedBonds = math.max(0, now - FarmRuntime.sessionStartBonds)
+    if src == "unknown" then return 0 end
+    local delta = math.max(0, now - Runtime.sessionStartBonds)
+    if delta > Runtime.verifiedBonds then
+        local gained = delta - Runtime.verifiedBonds
+        Runtime.verifiedBonds = delta
+        ShowBondObtained(gained, Runtime.verifiedBonds)
+        ScheduleHopAfterBond()
+    end
     return now
 end
 
+-- Auto Pilih Cowboy + Solo Nightmare + Start
+local function FireGuiButton(btn)
+    if not btn then return false end
+    local ok = false
+    if firesignal then
+        if btn.Activated then pcall(function() firesignal(btn.Activated) end); ok = true end
+        if btn.MouseButton1Click then pcall(function() firesignal(btn.MouseButton1Click) end); ok = true end
+        if btn.MouseButton1Down then pcall(function() firesignal(btn.MouseButton1Down) end); ok = true end
+    end
+    if not ok then
+        pcall(function() btn:Activate() end)
+    end
+    return ok
+end
+
+local function ClickByKeywords(keywords)
+    local clicked = false
+    local roots = {PlayerGui, workspace}
+    for _, root in ipairs(roots) do
+        local ok, desc = pcall(function() return root:GetDescendants() end)
+        if ok then
+            for _, obj in ipairs(desc) do
+                local name = ""
+                if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("ImageButton") then
+                    name = (tostring(obj.Name) .. " " .. tostring(obj.Text)):lower()
+                else
+                    name = tostring(obj.Name):lower()
+                end
+                for _, kw in ipairs(keywords) do
+                    if name:find(kw, 1, true) then
+                        if obj:IsA("TextButton") or obj:IsA("ImageButton") then
+                            if FireGuiButton(obj) then clicked = true end
+                        elseif obj:IsA("ProximityPrompt") then
+                            pcall(function() fireproximityprompt(obj, 1) end)
+                            clicked = true
+                        elseif obj:IsA("ClickDetector") then
+                            if fireclickdetector then pcall(function() fireclickdetector(obj) end) end
+                            clicked = true
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return clicked
+end
+
+local function EquipHorse()
+    local char, _, hum = GetChar()
+    if not char or not hum then return nil end
+    local containers = {char, Player:FindFirstChild("Backpack")}
+    local horseKeys = {"kuda", "horse", "pelana", "saddle", "mount"}
+    for _, kw in ipairs(horseKeys) do
+        for _, cont in ipairs(containers) do
+            if cont then
+                for _, item in ipairs(cont:GetChildren()) do
+                    if item:IsA("Tool") and item.Name:lower():find(kw, 1, true) then
+                        if item.Parent ~= char then
+                            pcall(function() hum:EquipTool(item) end)
+                            task.wait(0.08)
+                        end
+                        if item.Parent == char then
+                            pcall(function() item:Activate() end)
+                            return item
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function EnsureCowboyAndSoloNightmare()
+    local steps = 0
+    while Runtime.Farm and IsLobby() and steps < 40 do
+        steps += 1
+        -- 1. Buka item class / pilih Cowboy
+        ClickByKeywords({"class", "kelas", "cowboy"})
+        task.wait(0.25)
+        ClickByKeywords({"cowboy"})
+        task.wait(0.25)
+        -- 2. Pilih Solo
+        ClickByKeywords({"solo"})
+        task.wait(0.2)
+        -- 3. Pilih Nightmare
+        ClickByKeywords({"nightmare"})
+        task.wait(0.2)
+        -- 4. Tekan Main / Start
+        ClickByKeywords({"main", "start", "play", "berangkat"})
+        task.wait(0.5)
+    end
+end
+
+-- Server Hop setelah dapat Bond
+local function ServerHopNow()
+    if Runtime.hopScheduled then return end
+    Runtime.hopScheduled = true
+    Notify("🌐 Bond didapat! Pindah server...")
+    task.wait(0.6)
+    pcall(function()
+        local url = "https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100"
+        local res = HttpService:JSONDecode(game:HttpGet(url))
+        for _, s in ipairs(res.data) do
+            if s.playing < s.maxPlayers and s.id ~= game.JobId then
+                TeleportService:TeleportToPlaceInstance(game.PlaceId, s.id, Player)
+                return
+            end
+        end
+        TeleportService:Teleport(game.PlaceId, Player)
+    end)
+end
+
+local function ScheduleHopAfterBond()
+    if not Runtime.Farm then return end
+    task.spawn(function()
+        task.wait(0.8)
+        -- Coba finish dulu agar Bond tersimpan
+        pcall(function()
+            local char, hrp = GetChar()
+            if char and hrp then
+                FastTeleport(Vector3.new(0, 20, -79000), 0.15)
+                for _, obj in ipairs(workspace:GetDescendants()) do
+                    if obj:IsA("BasePart") and type(obj.Name) == "string" then
+                        local n = obj.Name:lower()
+                        if n:find("finish") or n:find("mexico") or n:find("endzone") then
+                            local p = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
+                            if p then pcall(function() fireproximityprompt(p, 1) end) end
+                        end
+                    end
+                end
+            end
+        end)
+        task.wait(0.8)
+        ServerHopNow()
+    end)
+end
+
 local WeaponPriority = {
-    "vampire knife", "pisau vampir", "vampire",
     "revolver", "rifle", "shotgun",
-    "katana", "machete", "tomahawk", "sekop", "shovel", "knife"
+    "vampire knife", "pisau vampir", "katana", "machete", "tomahawk", "sekop"
 }
-local HealKeywords = {"snake oil", "snake", "blood", "medkit", "potion"}
 
 local function EquipWeapon()
     local char, _, hum = GetChar()
@@ -505,7 +684,7 @@ local function EquipWeapon()
                     if item:IsA("Tool") and item.Name:lower():find(kw) then
                         if item.Parent ~= char then
                             pcall(function() hum:EquipTool(item) end)
-                            task.wait(0.1)
+                            task.wait(0.06)
                         end
                         if item.Parent == char then return item end
                     end
@@ -514,32 +693,6 @@ local function EquipWeapon()
         end
     end
     return nil
-end
-
-local function UseHealItem()
-    local char, _, hum = GetChar()
-    if not char or not hum then return false end
-    for _, cont in ipairs({char, Player:FindFirstChild("Backpack")}) do
-        if cont then
-            for _, item in ipairs(cont:GetChildren()) do
-                if item:IsA("Tool") then
-                    local nm = item.Name:lower()
-                    for _, kw in ipairs(HealKeywords) do
-                        if nm:find(kw) then
-                            if item.Parent ~= char then
-                                pcall(function() hum:EquipTool(item) end)
-                                task.wait(0.1)
-                            end
-                            pcall(function() item:Activate() end)
-                            task.wait(0.1)
-                            return true
-                        end
-                    end
-                end
-            end
-        end
-    end
-    return false
 end
 
 local function GetObjPos(obj)
@@ -565,146 +718,35 @@ local function IsLootObject(obj)
     return false, nil
 end
 
-local function GetTrackRec(obj)
-    local r = FarmRuntime.tracked[obj]
-    if not r then
-        r = { status = "pending", attempts = 0, maxAttempts = 3, kind = nil }
-        FarmRuntime.tracked[obj] = r
-    end
-    return r
-end
-
 local function FirePrompt(prompt)
     if not prompt or not prompt.Parent or not prompt.Enabled then return false end
     pcall(function() fireproximityprompt(prompt, 1) end)
-    pcall(function()
-        if prompt.InputHoldBegin and prompt.InputHoldEnd then
-            prompt:InputHoldBegin()
-            task.wait(0.05)
-            prompt:InputHoldEnd()
-        end
-    end)
     return true
 end
 
 local function TryLootObject(obj, kw)
     local char, hrp = GetChar()
     if not char or not hrp then return false end
-    local rec = GetTrackRec(obj)
-    if rec.status == "done" or rec.status == "failed" then return rec.status == "done" end
-    if rec.attempts >= rec.maxAttempts then
-        rec.status = "failed"; FarmRuntime.processed[obj] = true; return false
-    end
-
-    rec.kind = kw
-    rec.attempts += 1
     local pos = GetObjPos(obj)
-    if not pos then rec.status = "failed"; FarmRuntime.processed[obj] = true; return false end
-
-    local beforeBonds, beforeTotal = InventorySnapshot()
-    SmoothFlyTo(pos + Vector3.new(0, 2.5, 0), 0.22)
-    task.wait(0.12)
-
+    if not pos then return false end
+    FastTeleport(pos + Vector3.new(0, 2.5, 0), 0.12)
+    task.wait(0.06)
     local prompt = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
     if prompt then FirePrompt(prompt) end
     if PickupRemote then pcall(function() PickupRemote:FireServer(obj) end) end
     if ActivateRemote then pcall(function() ActivateRemote:FireServer(obj) end) end
     if InteractRemote then pcall(function() InteractRemote:FireServer(obj) end) end
-
-    task.wait(0.25)
-    local afterBonds, afterTotal = InventorySnapshot()
-    local still = (obj.Parent ~= nil) and obj:IsDescendantOf(workspace)
-
-    if kw == "bond" or (type(obj.Name) == "string" and obj.Name:lower():find("bond")) then
-        if afterBonds > beforeBonds then
-            rec.status = "done"; FarmRuntime.processed[obj] = true
-            SyncVerifiedBonds()
-            return true
-        elseif not still and rec.attempts >= rec.maxAttempts then
-            rec.status = "failed"; FarmRuntime.processed[obj] = true
-        end
-    else
-        if afterTotal > beforeTotal then
-            rec.status = "done"; FarmRuntime.processed[obj] = true
-            return true
-        elseif not still and rec.attempts >= rec.maxAttempts then
-            rec.status = "failed"; FarmRuntime.processed[obj] = true
-        end
-    end
-    return false
-end
-
-local function LootNearby()
-    local now = os.clock()
-    if now - FarmRuntime.lastScan < 0.65 then return end
-    FarmRuntime.lastScan = now
-
-    local char, hrp = GetChar()
-    if not char or not hrp then return end
-    local roots = {workspace}
-    local rt = workspace:FindFirstChild("RuntimeItems")
-    if rt then table.insert(roots, rt) end
-
-    for _, root in ipairs(roots) do
-        local ok, list = pcall(function() return root:GetDescendants() end)
-        if ok then
-            for _, obj in ipairs(list) do
-                if not FarmRuntime.running then break end
-                if not obj or not obj.Parent or obj == char then continue end
-                if FarmRuntime.processed[obj] then continue end
-                if not (obj:IsA("Model") or obj:IsA("BasePart")) then continue end
-                local ok2, kw = IsLootObject(obj)
-                if ok2 then
-                    local pos = GetObjPos(obj)
-                    if pos and (pos - hrp.Position).Magnitude <= 250 then
-                        local rec = GetTrackRec(obj)
-                        if rec.attempts < rec.maxAttempts and rec.status == "pending" then
-                            TryLootObject(obj, kw)
-                            task.wait(0.08)
-                        end
-                    end
-                end
-            end
-        end
-    end
-end
-
-local function TryOpenVault()
-    local char, hrp = GetChar()
-    if not char or not hrp then return end
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if not FarmRuntime.running then break end
-        if not obj or not obj.Parent or FarmRuntime.processed[obj] then continue end
-        if not (obj:IsA("Model") or obj:IsA("BasePart")) then continue end
-        if type(obj.Name) ~= "string" then continue end
-        local nm = obj.Name:lower()
-        if nm:find("vault") or nm:find("safe") or nm:find("deposit") then
-            local pos = GetObjPos(obj)
-            if not pos or (pos - hrp.Position).Magnitude > 250 then continue end
-            local v = FarmRuntime.vaultState[obj]
-            if not v then v = { attempts = 0, maxAttempts = 3, done = false }; FarmRuntime.vaultState[obj] = v end
-            if v.done or v.attempts >= v.maxAttempts then continue end
-            v.attempts += 1
-            SmoothFlyTo(pos + Vector3.new(0, 3, 0), 0.25)
-            task.wait(0.2)
-            local prompt = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
-            if prompt then FirePrompt(prompt) end
-            if ActivateRemote then pcall(function() ActivateRemote:FireServer(obj) end) end
-            if PickupRemote then pcall(function() PickupRemote:FireServer(obj) end) end
-            task.wait(0.35)
-            LootNearby()
-            v.done = true
-        end
-    end
+    task.wait(0.14)
+    SyncVerifiedBonds()
+    return not obj:IsDescendantOf(workspace) or obj.Parent == nil
 end
 
 local function RunECSCycle()
-    if not ECS.ready then return end
+    if not ECS.ready or not Runtime.Farm then return end
     pcall(function()
         local comps = ECS.comps
         local char = ECS.world:get_resource(comps.ClientStateResource)
         if not char then return end
-
         if not ECS.world:has(char, comps.Sack) then
             pcall(function()
                 ECS.world:add(char, comps.Sack)
@@ -715,341 +757,259 @@ local function RunECSCycle()
         local fired = 0
         local t0 = os.clock()
         for id = 1, 120000 do
-            if not FarmRuntime.running then break end
-            if os.clock() - t0 > 0.9 then break end
-
-            local hasStorable = false
-            pcall(function() hasStorable = ECS.world:has(id, comps.Storable) end)
-            if hasStorable then
-                local okGet, objId = pcall(function() return ECS.world:get(id, comps.ObjectId) end)
-                if okGet and type(objId) == "string" and objId:lower() == "bond" then
+            if not Runtime.Farm then break end
+            if os.clock() - t0 > 0.55 then break end
+            local hasS = false
+            pcall(function() hasS = ECS.world:has(id, comps.Storable) end)
+            if hasS then
+                local okId, objId = pcall(function() return ECS.world:get(id, comps.ObjectId) end)
+                if okId and type(objId) == "string" and objId:lower() == "bond" then
                     local key = tostring(id)
-                    if not FarmRuntime.ecsClaimed[key] then
+                    if not Runtime.ecsClaimed[key] then
                         local okSr, sr = pcall(function() return ECS.replicator:get_server_entity(id) end)
                         if okSr and sr and sr ~= id then
                             pcall(function() ECS.Remotes.Store:FireServer(sr) end)
                             pcall(function() ECS.Remotes.Store:FireServer() end)
                             if ECS.Event then pcall(function() ECS.Event:FireServer(sr) end) end
-                            FarmRuntime.ecsClaimed[key] = os.clock()
-                            FarmRuntime.claimedBonds += 1
+                            Runtime.ecsClaimed[key] = os.clock()
+                            Runtime.claimedBonds += 1
                             fired += 1
                         end
                     end
                 end
             end
         end
-
         if fired > 0 then
+            ShowBondObtained(fired, Runtime.claimedBonds)
             SyncVerifiedBonds()
+            ScheduleHopAfterBond()
         end
     end)
 end
 
-local function RunPhysicalSweep()
+local function RunPhysicalFarm()
+    EquipHorse()
     SetNoclip(true)
-    for z = 30000, -80000, -1200 do
-        if not FarmRuntime.running then break end
-        local char, hrp = GetChar()
-        if not char or not hrp then break end
-        SmoothFlyTo(Vector3.new(0, 55, z), 0.25)
-        task.wait(0.5)
+    local stepZ = 30000
+    while Runtime.Farm and not IsLobby() do
+        EquipHorse()
+        FastTeleport(Vector3.new(0, 55, stepZ), 0.12)
+        task.wait(0.28)
 
-        for _, obj in ipairs(workspace:GetDescendants()) do
-            if not FarmRuntime.running then break end
-            if FarmRuntime.processed[obj] or not obj:IsA("Model") or obj == char then continue end
-            if type(obj.Name) ~= "string" then continue end
-            local nm = obj.Name:lower()
-            local isTarget = false
-            for _, kw in ipairs(TargetKeywords) do
-                if nm:find(kw) then isTarget = true; break end
-            end
-            if isTarget then
-                local hum = obj:FindFirstChildOfClass("Humanoid")
-                local th = obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart
-                if hum and th and hum.Health > 0 and (th.Position - hrp.Position).Magnitude <= 250 then
-                    FarmRuntime.processed[obj] = true
-                    local dir = (hrp.Position - th.Position)
-                    if dir.Magnitude < 0.5 then dir = Vector3.new(0, 0, 5) end
-                    dir = dir.Unit
-                    local standPos = th.Position + dir * 4.5 + Vector3.new(0, 2.2, 0)
-                    SmoothFlyTo(standPos, 0.22)
-                    local tool = EquipWeapon()
-                    local lockCF = CFrame.lookAt(standPos, Vector3.new(th.Position.X, standPos.Y, th.Position.Z))
-                    StartLock(lockCF)
-                    for _ = 1, 6 do
-                        if not FarmRuntime.running or not obj.Parent or hum.Health <= 0 then break end
-                        local c, r = GetChar()
-                        local tp = obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart
-                        if not c or not r or not tp then break end
-                        local lookCF = CFrame.lookAt(r.Position, Vector3.new(tp.Position.X, r.Position.Y, tp.Position.Z))
-                        FarmRuntime.lockCF = lookCF
-                        r.CFrame = lookCF
-                        if tool and tool.Parent == c then pcall(function() tool:Activate() end) end
-                        pcall(function() hum:TakeDamage(30) end)
-                        task.wait(0.2)
+        local char, hrp = GetChar()
+        if char and hrp then
+            for _, obj in ipairs(workspace:GetDescendants()) do
+                if not Runtime.Farm then break end
+                if obj == char then continue end
+                if obj:IsA("Model") or obj:IsA("BasePart") then
+                    local nm = type(obj.Name) == "string" and obj.Name:lower() or ""
+                    local isBond = nm:find("bond")
+                    local isKey = nm:find("code") or nm:find("combo") or nm:find("key") or nm:find("vault") or nm:find("safe")
+                    if isBond or isKey then
+                        local pos = GetObjPos(obj)
+                        if pos and (pos - hrp.Position).Magnitude <= 260 then
+                            TryLootObject(obj, isBond and "bond" or "key")
+                        end
                     end
-                    StopLock()
-                    if hum.Health <= 0 or not obj.Parent then
-                        FarmRuntime.targetsKilled += 1
-                        task.wait(0.25)
-                        LootNearby()
-                        TryOpenVault()
+                end
+            end
+            -- Hunt target (Banker/Captain/Werewolf)
+            for _, obj in ipairs(workspace:GetDescendants()) do
+                if not Runtime.Farm then break end
+                if obj:IsA("Model") and obj ~= char then
+                    local nm = type(obj.Name) == "string" and obj.Name:lower() or ""
+                    local isTarget = false
+                    for _, kw in ipairs(TargetKeywords) do
+                        if nm:find(kw) then isTarget = true; break end
+                    end
+                    if isTarget then
+                        local hum = obj:FindFirstChildOfClass("Humanoid")
+                        local th = obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart
+                        if hum and th and hum.Health > 0 and (th.Position - hrp.Position).Magnitude <= 260 then
+                            local standPos = th.Position + Vector3.new(4, 2, 4)
+                            FastTeleport(standPos, 0.1)
+                            local tool = EquipWeapon()
+                            local lockCF = CFrame.lookAt(standPos, th.Position)
+                            StartLock(lockCF)
+                            for _ = 1, 5 do
+                                if not Runtime.Farm or not obj.Parent or hum.Health <= 0 then break end
+                                if tool and tool.Parent == char then pcall(function() tool:Activate() end) end
+                                pcall(function() hum:TakeDamage(45) end)
+                                task.wait(0.12)
+                            end
+                            StopLock()
+                        end
                     end
                 end
             end
         end
-        LootNearby()
-        TryOpenVault()
+
+        stepZ -= 1500
+        if stepZ < -80000 then stepZ = 30000 end
     end
     SetNoclip(false)
 end
 
-local function RunSunShield()
-    task.spawn(function()
-        while FarmRuntime.running do
-            local char, hrp, hum = GetChar()
-            if char and hrp and hum then
-                local isDay = Lighting.ClockTime >= 6 and Lighting.ClockTime <= 18
-                local ratio = hum.Health / math.max(1, hum.MaxHealth)
-                if isDay and ratio < 0.82 then
-                    local params = RaycastParams.new()
-                    params.FilterDescendantsInstances = {char}
-                    params.FilterType = Enum.RaycastFilterType.Exclude
-                    local underSun = workspace:Raycast(hrp.Position, Vector3.new(0, 40, 0), params) == nil
-                    if underSun then
-                        UseHealItem()
-                        if ratio < 0.6 then
-                            local train = workspace:FindFirstChild("Train") or workspace:FindFirstChild("Locomotive")
-                            if train then
-                                SmoothFlyTo(train:GetPivot().Position + Vector3.new(0, 5, 0), 0.3)
+local function RunAutoWinLoop()
+    SetNoclip(true)
+    while Runtime.Win and not IsLobby() do
+        local char, hrp = GetChar()
+        if char and hrp then
+            local finishCF = CFrame.new(0, 20, -79000)
+            for _, obj in ipairs(workspace:GetDescendants()) do
+                if obj:IsA("BasePart") and type(obj.Name) == "string" then
+                    local n = obj.Name:lower()
+                    if n:find("finish") or n:find("mexico") or n:find("endzone") then
+                        finishCF = obj.CFrame + Vector3.new(0, 5, 0)
+                        break
+                    end
+                end
+            end
+            FastTeleport(finishCF.Position, 0.15)
+            for _, obj in ipairs(workspace:GetDescendants()) do
+                if obj:IsA("BasePart") and type(obj.Name) == "string" then
+                    local n = obj.Name:lower()
+                    if n:find("finish") or n:find("mexico") or n:find("endzone") then
+                        local p = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
+                        if p then FirePrompt(p) end
+                    end
+                end
+            end
+            for _, rn in ipairs({"Finish", "Complete", "EndRun", "Win", "Extract", "CompleteRun"}) do
+                local rem = RS:FindFirstChild(rn, true)
+                if rem and rem:IsA("RemoteEvent") then pcall(function() rem:FireServer() end) end
+            end
+        end
+        task.wait(1.2)
+    end
+    SetNoclip(false)
+end
+
+local function RunCoinLoop()
+    while Runtime.Coin do
+        if not IsLobby() then
+            local char, hrp = GetChar()
+            if char and hrp then
+                EquipHorse()
+                if ECS.ready then
+                    pcall(function()
+                        local comps = ECS.comps
+                        local eChar = ECS.world:get_resource(comps.ClientStateResource)
+                        if eChar then
+                            if not ECS.world:has(eChar, comps.Sack) then
+                                ECS.world:add(eChar, comps.Sack)
+                                ECS.world:set(eChar, comps.Sack, { contents = {}, maxContents = 50 })
+                            else
+                                local sack = ECS.world:get(eChar, comps.Sack)
+                                if type(sack) == "table" then
+                                    sack.maxContents = 50
+                                    sack.contents = sack.contents or {}
+                                    for i = 1, 10 do
+                                        sack.contents["dupe_" .. i .. "_" .. os.clock()] = { ObjectId = "goldbar", Amount = 999 }
+                                    end
+                                end
+                            end
+                        end
+                    end)
+                end
+                for _, obj in ipairs(workspace:GetDescendants()) do
+                    if not Runtime.Coin then break end
+                    if obj:IsA("Model") or obj:IsA("BasePart") then
+                        local nm = type(obj.Name) == "string" and obj.Name:lower() or ""
+                        if nm:find("sell") or nm:find("shop") or nm:find("peddler") or nm:find("trader") or nm:find("gold") or nm:find("bank") then
+                            local pos = GetObjPos(obj)
+                            if pos and (pos - hrp.Position).Magnitude <= 300 then
+                                FastTeleport(pos + Vector3.new(0, 3, 0), 0.15)
+                                local p = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
+                                if p then FirePrompt(p) end
+                                if ActivateRemote then pcall(function() ActivateRemote:FireServer(obj) end) end
+                                if PickupRemote then pcall(function() PickupRemote:FireServer(obj) end) end
                             end
                         end
                     end
                 end
             end
-            task.wait(0.8)
+        else
+            EnsureCowboyAndSoloNightmare()
         end
-    end)
+        task.wait(0.5)
+    end
 end
 
-local function StartFarm()
-    if InLobby() then
-        Notify("Masih di lobi! Tekan MAIN dulu.")
-        return false
-    end
-    if FarmRuntime.running then return true end
-    FarmRuntime.running = true
-    FarmRuntime.ecsClaimed = {}
-    FarmRuntime.processed = setmetatable({}, {__mode = "k"})
-    FarmRuntime.tracked = setmetatable({}, {__mode = "k"})
-    FarmRuntime.vaultState = setmetatable({}, {__mode = "k"})
-    FarmRuntime.lastScan = 0
-    FarmRuntime.claimedBonds = 0
-    FarmRuntime.targetsKilled = 0
-
+local function StartAutoObligasi()
+    if Runtime.Farm then return true end
+    Runtime.Farm = true
+    Runtime.hopScheduled = false
+    Runtime.ecsClaimed = {}
     local cur = InventorySnapshot()
-    FarmRuntime.sessionStartBonds = cur
-    FarmRuntime.verifiedBonds = 0
+    Runtime.sessionStartBonds = cur
+    Runtime.verifiedBonds = 0
 
     task.spawn(function()
-        while FarmRuntime.running do
-            if ECS.ready then
-                RunECSCycle()
-                SyncVerifiedBonds()
+        EnsureCowboyAndSoloNightmare()
+        if IsLobby() then
+            Notify("Memulai Solo Nightmare Cowboy...")
+        end
+        while Runtime.Farm do
+            if IsLobby() then
+                EnsureCowboyAndSoloNightmare()
+            else
+                EquipHorse()
+                if ECS.ready then
+                    RunECSCycle()
+                    SyncVerifiedBonds()
+                end
+                task.wait(0.3)
             end
-            task.wait(0.6)
         end
     end)
 
     task.spawn(function()
-        while FarmRuntime.running do
-            pcall(RunPhysicalSweep)
-            if not FarmRuntime.running then break end
-            task.wait(1.0)
+        while Runtime.Farm do
+            if not IsLobby() then
+                pcall(RunPhysicalFarm)
+            end
+            task.wait(0.35)
         end
     end)
 
-    RunSunShield()
     return true
 end
 
-local function StopFarm()
-    FarmRuntime.running = false
-    StopMovement()
+local function StopAutoObligasi()
+    Runtime.Farm = false
+    StopLock()
     SetNoclip(false)
 end
 
-local function RunAutoWinStep()
-    if InLobby() then return false end
-    SetNoclip(true)
-    local char, hrp = GetChar()
-    if not char or not hrp then return false end
-
-    local finishCF = CFrame.new(0, 20, -79000)
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj:IsA("BasePart") and type(obj.Name) == "string" then
-            local n = obj.Name:lower()
-            if n:find("finish") or n:find("mexico") or n:find("endzone") or n:find("extraction") then
-                finishCF = obj.CFrame + Vector3.new(0, 5, 0)
-                break
-            end
-        end
-    end
-
-    for _, obj in ipairs(workspace:GetChildren()) do
-        if obj:IsA("Model") and type(obj.Name) == "string" then
-            local n = obj.Name:lower()
-            if n:find("train") or n:find("locomotive") then
-                pcall(function() obj:PivotTo(finishCF) end)
-                break
-            end
-        end
-    end
-
-    hrp.Anchored = true
-    hrp.CFrame = finishCF
-    task.wait(0.6)
-    hrp.Anchored = false
-
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj:IsA("BasePart") and type(obj.Name) == "string" then
-            local n = obj.Name:lower()
-            if n:find("finish") or n:find("mexico") or n:find("endzone") or n:find("extraction") then
-                local prompt = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
-                if prompt then FirePrompt(prompt) end
-                if ActivateRemote then pcall(function() ActivateRemote:FireServer(obj) end) end
-            end
-        end
-    end
-
-    for _, remoteName in ipairs({"Finish", "Complete", "EndRun", "Win", "Extract", "CompleteRun"}) do
-        local rem = RS:FindFirstChild(remoteName, true)
-        if rem and rem:IsA("RemoteEvent") then
-            pcall(function() rem:FireServer() end)
-        elseif rem and rem:IsA("RemoteFunction") then
-            pcall(function() rem:InvokeServer() end)
-        end
-    end
-    return true
-end
-
 local function StartAutoWin()
-    if InLobby() then
-        Notify("Masih di lobi! Tekan MAIN dulu.")
-        return false
-    end
-    if WinRuntime.running then return true end
-    WinRuntime.running = true
-    WinRuntime.thread = task.spawn(function()
-        while WinRuntime.running do
-            local ok, err = pcall(RunAutoWinStep)
-            if not ok then warn("[DRX HUB][AutoWin]", err) end
-            task.wait(1.8)
-        end
+    if Runtime.Win then return true end
+    Runtime.Win = true
+    task.spawn(function()
+        EnsureCowboyAndSoloNightmare()
+        RunAutoWinLoop()
     end)
     return true
 end
 
 local function StopAutoWin()
-    WinRuntime.running = false
-    if WinRuntime.thread then
-        pcall(task.cancel, WinRuntime.thread)
-        WinRuntime.thread = nil
-    end
+    Runtime.Win = false
+    StopLock()
+    SetNoclip(false)
 end
 
-local function RunCoinCycle()
-    if InLobby() then return end
-    local char, hrp = GetChar()
-    if not char or not hrp then return end
-
-    if ECS.ready then
-        pcall(function()
-            local comps = ECS.comps
-            local eChar = ECS.world:get_resource(comps.ClientStateResource)
-            if eChar then
-                if not ECS.world:has(eChar, comps.Sack) then
-                    ECS.world:add(eChar, comps.Sack)
-                    ECS.world:set(eChar, comps.Sack, { contents = {}, maxContents = 50 })
-                else
-                    local sack = ECS.world:get(eChar, comps.Sack)
-                    if type(sack) == "table" then
-                        sack.maxContents = 50
-                        sack.contents = sack.contents or {}
-                        for i = 1, 10 do
-                            sack.contents["dupe_" .. i .. "_" .. os.clock()] = {
-                                ObjectId = "goldbar",
-                                Amount = 999
-                            }
-                        end
-                    end
-                end
-            end
-        end)
-    end
-
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if not CoinRuntime.running then break end
-        if obj:IsA("Model") or obj:IsA("BasePart") then
-            local nm = type(obj.Name) == "string" and obj.Name:lower() or ""
-            if nm:find("sell") or nm:find("shop") or nm:find("peddler") or nm:find("trader") or nm:find("gold") or nm:find("bank") then
-                local pos = GetObjPos(obj)
-                if pos and (pos - hrp.Position).Magnitude <= 300 then
-                    SmoothFlyTo(pos + Vector3.new(0, 3, 0), 0.2)
-                    task.wait(0.1)
-                    local prompt = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
-                    if prompt then FirePrompt(prompt) end
-                    if ActivateRemote then pcall(function() ActivateRemote:FireServer(obj) end) end
-                    if PickupRemote then pcall(function() PickupRemote:FireServer(obj) end) end
-                    if InteractRemote then pcall(function() InteractRemote:FireServer(obj) end) end
-                end
-            end
-        end
-    end
-
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if not CoinRuntime.running then break end
-        if obj:IsA("Model") or obj:IsA("BasePart") then
-            local nm = type(obj.Name) == "string" and obj.Name:lower() or ""
-            if nm:find("gold") or nm:find("coin") or nm:find("cash") or nm:find("diamond") then
-                local pos = GetObjPos(obj)
-                if pos and (pos - hrp.Position).Magnitude <= 200 then
-                    pcall(function()
-                        if obj:IsA("Model") and obj.PrimaryPart then
-                            obj:PivotTo(hrp.CFrame * CFrame.new(0, 3, 0))
-                        elseif obj:IsA("BasePart") then
-                            obj.CFrame = hrp.CFrame * CFrame.new(0, 3, 0)
-                        end
-                    end)
-                end
-            end
-        end
-    end
-end
-
-local function StartCoin()
-    if InLobby() then
-        Notify("Masih di lobi! Tekan MAIN dulu.")
-        return false
-    end
-    if CoinRuntime.running then return true end
-    CoinRuntime.running = true
-    CoinRuntime.thread = task.spawn(function()
-        while CoinRuntime.running do
-            local ok, err = pcall(RunCoinCycle)
-            if not ok then warn("[DRX HUB][Coin]", err) end
-            task.wait(0.8)
-        end
+local function StartAutoCoin()
+    if Runtime.Coin then return true end
+    Runtime.Coin = true
+    task.spawn(function()
+        EnsureCowboyAndSoloNightmare()
+        RunCoinLoop()
     end)
     return true
 end
 
-local function StopCoin()
-    CoinRuntime.running = false
-    if CoinRuntime.thread then
-        pcall(task.cancel, CoinRuntime.thread)
-        CoinRuntime.thread = nil
-    end
+local function StopAutoCoin()
+    Runtime.Coin = false
 end
 
 local ItemKeywordMap = {
@@ -1068,10 +1028,6 @@ local ItemKeywordMap = {
 }
 
 local function BringItemAction(displayName)
-    if InLobby() then
-        Notify("Masih di lobi! Tekan MAIN dulu.")
-        return
-    end
     local key = ItemKeywordMap[string.lower(displayName)] or string.lower(displayName)
     local char, hrp = GetChar()
     if not char or not hrp then
@@ -1092,7 +1048,7 @@ local function BringItemAction(displayName)
                     local nm = type(obj.Name) == "string" and obj.Name:lower() or ""
                     if nm:find(key, 1, true) then
                         local pos = GetObjPos(obj)
-                        if pos and (pos - hrp.Position).Magnitude <= 500 then
+                        if pos and (pos - hrp.Position).Magnitude <= 600 then
                             pcall(function()
                                 if obj:IsA("Model") and obj.PrimaryPart then
                                     obj:PivotTo(hrp.CFrame * CFrame.new(0, 3, -4))
@@ -1135,19 +1091,6 @@ local function BringItemAction(displayName)
         end)
     end
 
-    if brought == 0 then
-        local bp = Player:FindFirstChild("Backpack")
-        if bp then
-            for _, item in ipairs(bp:GetChildren()) do
-                if item:IsA("Tool") and item.Name:lower():find(key, 1, true) then
-                    local _, _, hum = GetChar()
-                    if hum then pcall(function() hum:EquipTool(item) end) end
-                    brought += 1
-                end
-            end
-        end
-    end
-
     if brought > 0 then
         Notify("Bring " .. displayName .. " x" .. brought .. " berhasil!")
     else
@@ -1157,35 +1100,20 @@ end
 
 local function HandleToggle(key, stateOn)
     if key == "Farm" then
-        if stateOn then
-            return StartFarm()
-        else
-            StopFarm()
-            return true
-        end
+        if stateOn then return StartAutoObligasi() else StopAutoObligasi(); return true end
     elseif key == "Win" then
-        if stateOn then
-            return StartAutoWin()
-        else
-            StopAutoWin()
-            return true
-        end
+        if stateOn then return StartAutoWin() else StopAutoWin(); return true end
     elseif key == "Coin" then
-        if stateOn then
-            return StartCoin()
-        else
-            StopCoin()
-            return true
-        end
+        if stateOn then return StartAutoCoin() else StopAutoCoin(); return true end
     end
     return true
 end
 
 local function CleanupBackend()
-    StopFarm()
+    StopAutoObligasi()
     StopAutoWin()
-    StopCoin()
-    StopMovement()
+    StopAutoCoin()
+    StopLock()
     SetNoclip(false)
 end
 
