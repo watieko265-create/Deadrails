@@ -1,5 +1,5 @@
 --========================================================
--- DRX HUB V5.0 | KUDA PETIR UI + FUNCTIONAL BACKEND
+-- DRX HUB V5.0 | KUDA PETIR UI + BACKEND FUNCTIONAL
 -- Developer: Ralz
 -- Toggle switch | Daftar item | Animasi | Mobile + PC
 --========================================================
@@ -37,7 +37,7 @@ local Themes = {
     Green = Palette(rgb(8,20,17), rgb(12,29,23), rgb(17,40,31), rgb(30,62,48), rgb(40,210,135), rgb(145,185,165), rgb(40,95,70))
 }
 
--- Daftar item untuk menu Bring Item
+-- Daftar item untuk menu Bring Item (boleh ditambah)
 local Items = {
     {"🪨", "Coal"}, {"🩹", "Bandage"}, {"🧪", "Snake Oil"}, {"🔫", "Revolver"},
     {"💥", "Shotgun"}, {"🎯", "Rifle"}, {"📦", "Revolver Ammo"}, {"📦", "Shotgun Shells"},
@@ -50,7 +50,7 @@ local Words = {
         InfoTitle = "Informasi DRX HUB", InfoDesc = "Informasi developer dan kompatibilitas.",
         Developer = "Developer", Since = "Dibuat Sejak", Game = "Game Tersedia", Version = "Versi",
         MainTitle = "Main Menu", MainDesc = "Geser tombol untuk menyalakan fitur.",
-        Farm = "Auto Farm Bond", FarmDesc = "Rekomendasi class: Cowboy.",
+        Farm = "Auto obligasi", FarmDesc = "Rekomendasi class: Cowboy.",
         Win = "Auto Win", WinDesc = "Penyelesaian permainan otomatis.",
         Coin = "Auto Infinite Coin", CoinDesc = "Dupe Item / Sell Item.",
         BringTitle = "Bring Item", BringDesc = "Pilih item lalu tekan Bring.",
@@ -64,7 +64,7 @@ local Words = {
         InfoTitle = "DRX HUB Information", InfoDesc = "Developer and compatibility information.",
         Developer = "Developer", Since = "Created Since", Game = "Supported Game", Version = "Version",
         MainTitle = "Main Menu", MainDesc = "Slide a switch to turn a feature on.",
-        Farm = "Auto Farm Bond", FarmDesc = "Recommended class: Cowboy.",
+        Farm = "Auto obligasi", FarmDesc = "Recommended class: Cowboy.",
         Win = "Auto Win", WinDesc = "Automatic game completion.",
         Coin = "Auto Infinite Coin", CoinDesc = "Dupe Item / Sell Item.",
         BringTitle = "Bring Item", BringDesc = "Pick an item and press Bring.",
@@ -287,9 +287,8 @@ local function Lightning()
 end
 
 --========================================================
--- BACKEND: FEATURES (AUTO BOND, WIN, COIN, BRING)
+-- BACKEND FUNCTIONS (AUTO OBLIGASI, WIN, COIN, BRING)
 --========================================================
-local Features = {}
 local FarmRuntime = {
     running = false,
     lockConn = nil,
@@ -395,7 +394,7 @@ local function SmoothFlyTo(targetPos, duration)
     return true
 end
 
--- ECS Setup
+-- ECS setup
 local ECS = { ready = false }
 pcall(function()
     local w = require(RS.Shared.Universe.ECS.world)
@@ -620,7 +619,6 @@ local function TryLootObject(obj, kw)
         if afterBonds > beforeBonds then
             rec.status = "done"; FarmRuntime.processed[obj] = true
             SyncVerifiedBonds()
-            print("[DRX HUB] Bond confirmed +" .. (afterBonds - beforeBonds) .. " | Total: " .. FarmRuntime.verifiedBonds)
             return true
         elseif not still and rec.attempts >= rec.maxAttempts then
             rec.status = "failed"; FarmRuntime.processed[obj] = true
@@ -743,8 +741,6 @@ local function RunECSCycle()
 
         if fired > 0 then
             SyncVerifiedBonds()
-            print(string.format("[DRX HUB] ECS Bond Claim +%d | Total Claimed: %d | Verified: %d",
-                fired, FarmRuntime.claimedBonds, FarmRuntime.verifiedBonds))
         end
     end)
 end
@@ -934,7 +930,6 @@ local function RunAutoWinStep()
             pcall(function() rem:InvokeServer() end)
         end
     end
-
     return true
 end
 
@@ -948,7 +943,7 @@ local function StartAutoWin()
     WinRuntime.thread = task.spawn(function()
         while WinRuntime.running do
             local ok, err = pcall(RunAutoWinStep)
-            if not ok then print("[DRX HUB][AutoWin]", err) end
+            if not ok then warn("[DRX HUB][AutoWin]", err) end
             task.wait(1.8)
         end
     end)
@@ -1042,7 +1037,7 @@ local function StartCoin()
     CoinRuntime.thread = task.spawn(function()
         while CoinRuntime.running do
             local ok, err = pcall(RunCoinCycle)
-            if not ok then print("[DRX HUB][Coin]", err) end
+            if not ok then warn("[DRX HUB][Coin]", err) end
             task.wait(0.8)
         end
     end)
@@ -1072,13 +1067,17 @@ local ItemKeywordMap = {
     ["gold bar"] = "gold",
 }
 
-local function BringItemByName(displayName)
+local function BringItemAction(displayName)
     if InLobby() then
-        return "Masih di lobi! Tekan MAIN dulu."
+        Notify("Masih di lobi! Tekan MAIN dulu.")
+        return
     end
     local key = ItemKeywordMap[string.lower(displayName)] or string.lower(displayName)
     local char, hrp = GetChar()
-    if not char or not hrp then return "Karakter belum siap." end
+    if not char or not hrp then
+        Notify("Karakter belum siap.")
+        return
+    end
 
     local brought = 0
     local roots = {workspace}
@@ -1150,40 +1149,44 @@ local function BringItemByName(displayName)
     end
 
     if brought > 0 then
-        return "Bring " .. displayName .. " x" .. brought .. " berhasil!"
+        Notify("Bring " .. displayName .. " x" .. brought .. " berhasil!")
     else
-        return "Bring " .. displayName .. ": item tidak ditemukan."
+        Notify("Bring " .. displayName .. ": item tidak ditemukan.")
     end
 end
 
-local function OnToggle(key, stateOn)
+local function HandleToggle(key, stateOn)
     if key == "Farm" then
         if stateOn then
-            if not StartFarm() then ToggleState[key] = false end
+            return StartFarm()
         else
             StopFarm()
+            return true
         end
     elseif key == "Win" then
         if stateOn then
-            if not StartAutoWin() then ToggleState[key] = false end
+            return StartAutoWin()
         else
             StopAutoWin()
+            return true
         end
     elseif key == "Coin" then
         if stateOn then
-            if not StartCoin() then ToggleState[key] = false end
+            return StartCoin()
         else
             StopCoin()
+            return true
         end
     end
+    return true
 end
 
-Features.OnToggle = OnToggle
-Features.BringItem = BringItemByName
-Features.Cleanup = function()
+local function CleanupBackend()
     StopFarm()
     StopAutoWin()
     StopCoin()
+    StopMovement()
+    SetNoclip(false)
 end
 
 --========================================================
@@ -1239,9 +1242,13 @@ local function ToggleCard(key, order)
     draw(0)
 
     track.Activated:Connect(function()
-        ToggleState[key] = not ToggleState[key]
-        if ToggleState[key] then Lightning() end
-        Features.OnToggle(key, ToggleState[key])
+        local newState = not ToggleState[key]
+        ToggleState[key] = newState
+        if newState then Lightning() end
+        local ok = HandleToggle(key, newState)
+        if newState and ok == false then
+            ToggleState[key] = false
+        end
         draw(0.28)
         Notify(T(key) .. (ToggleState[key] and " ON" or " OFF"))
     end)
@@ -1301,8 +1308,7 @@ function Pages.BringItem()
         Bind(bring, "BackgroundColor3", "Accent")
         bring.Activated:Connect(function()
             Lightning()
-            local msg = Features.BringItem(item[2])
-            Notify(msg or ("Bring " .. item[2]))
+            BringItemAction(item[2])
         end)
         rows[c] = string.lower(item[2])
     end
@@ -1467,17 +1473,20 @@ Minimize.Activated:Connect(function()
 end)
 
 Close.Activated:Connect(function()
-    Features.Cleanup()
+    CleanupBackend()
     for _, c in ipairs(Connections) do c:Disconnect() end
     Gui:Destroy()
 end)
 
--- Cleanup / restart saat respawn
 table.insert(Connections, Player.CharacterAdded:Connect(function()
-    task.wait(0.5)
-    if ToggleState.Farm then
-        StopFarm()
-        StartFarm()
+    CleanupBackend()
+    ToggleState.Farm = false
+    ToggleState.Win = false
+    ToggleState.Coin = false
+    task.wait(0.3)
+    if Gui.Parent then
+        RefreshNavigation()
+        RenderPage()
     end
 end))
 
