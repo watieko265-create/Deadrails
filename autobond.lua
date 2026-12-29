@@ -1,5 +1,5 @@
 --========================================================
--- DRX HUB V5.0 FINAL | KUDA PETIR UI + ALL WORKING
+-- DRX HUB V5.0 FINAL | ALL WORKING
 -- Developer: Ralz
 --========================================================
 
@@ -80,9 +80,6 @@ local ToggleState = {Farm = false, Win = false, Coin = false, Teleport = false, 
 
 local function T(id) return Words[Language][id] or id end
 
---========================================================
--- HELPERS (UI)
---========================================================
 local function Make(className, properties, parent)
     local object = Instance.new(className)
     for property, value in pairs(properties) do object[property] = value end
@@ -130,9 +127,6 @@ local function Button(parent, props, radius)
     return b
 end
 
---========================================================
--- SCREEN GUI
---========================================================
 local OldGui = PlayerGui:FindFirstChild("DRX_HUB_V4") or PlayerGui:FindFirstChild("DRX_HUB_V5")
 if OldGui then OldGui:Destroy() end
 
@@ -217,7 +211,7 @@ local function Lightning()
 end
 
 --========================================================
--- BACKEND
+-- BACKEND FINAL
 --========================================================
 local Backend = {
     sunOn = false, sunThread = nil, sunCharConn = nil,
@@ -247,6 +241,11 @@ pcall(function()
     ActivateRemote = RS:WaitForChild("Shared", 4):WaitForChild("Network", 4):WaitForChild("RemotePromise", 4):WaitForChild("Remotes", 4):WaitForChild("C_ActivateObject", 4)
 end)
 
+local DragRemote
+pcall(function()
+    DragRemote = RS:WaitForChild("Shared"):WaitForChild("Remotes"):WaitForChild("Drag"):WaitForChild("RequestStartDrag")
+end)
+
 local function GetChar()
     local char = Player.Character
     if char then return char, char:FindFirstChild("HumanoidRootPart"), char:FindFirstChildOfClass("Humanoid") end
@@ -272,37 +271,26 @@ end
 -- ITEM KEYWORDS & SACK MAP
 -- ============================================
 local ItemSackMap = {
-    ["coal"] = "coal",
-    ["bandage"] = "bandage",
-    ["snake oil"] = "snakeoil",
-    ["revolver"] = "revolver",
-    ["shotgun"] = "shotgun",
-    ["rifle"] = "rifle",
-    ["revolver ammo"] = "revolverammo",
-    ["shotgun shells"] = "shotgunshells",
-    ["rifle ammo"] = "rifleammo",
-    ["molotov"] = "molotov",
-    ["dynamite"] = "dynamite",
+    ["coal"] = "coal", ["bandage"] = "bandage", ["snake oil"] = "snakeoil",
+    ["revolver"] = "revolver", ["shotgun"] = "shotgun", ["rifle"] = "rifle",
+    ["revolver ammo"] = "revolverammo", ["shotgun shells"] = "shotgunshells",
+    ["rifle ammo"] = "rifleammo", ["molotov"] = "molotov", ["dynamite"] = "dynamite",
     ["gold bar"] = "goldbar",
 }
 
 local ItemSearchKeys = {
-    ["coal"] = {"coal"},
-    ["bandage"] = {"bandage"},
+    ["coal"] = {"coal"}, ["bandage"] = {"bandage"},
     ["snake oil"] = {"snake oil", "snakeoil", "snake_oil", "snake"},
-    ["revolver"] = {"revolver"},
-    ["shotgun"] = {"shotgun"},
-    ["rifle"] = {"rifle"},
+    ["revolver"] = {"revolver"}, ["shotgun"] = {"shotgun"}, ["rifle"] = {"rifle"},
     ["revolver ammo"] = {"revolver ammo", "revolverammo", "ammo"},
     ["shotgun shells"] = {"shotgun shell", "shell", "shells"},
     ["rifle ammo"] = {"rifle ammo", "rifleammo", "ammo"},
-    ["molotov"] = {"molotov"},
-    ["dynamite"] = {"dynamite"},
+    ["molotov"] = {"molotov"}, ["dynamite"] = {"dynamite"},
     ["gold bar"] = {"gold bar", "goldbar", "gold"},
 }
 
 -- ============================================
--- ITEM SPAWNER (DEFINED BEFORE SUN SHIELD!)
+-- ITEM SPAWNER (FIXED)
 -- ============================================
 local function IsSmallItem(obj)
     if not obj or not obj.Parent then return false end
@@ -313,9 +301,7 @@ local function IsSmallItem(obj)
         local ok, cf, size = pcall(function() return obj:GetBoundingBox() end)
         if ok and size then
             local maxDim = math.max(size.X, size.Y, size.Z)
-            if maxDim > 18 then return false end
-            if maxDim < 0.2 then return false end
-            return true
+            return maxDim <= 18 and maxDim >= 0.2
         end
         if obj:IsA("BasePart") then
             local maxDim = math.max(obj.Size.X, obj.Size.Y, obj.Size.Z)
@@ -340,9 +326,7 @@ local function FindToolTemplate(keys)
             local ok, list = pcall(function() return root:GetDescendants() end)
             if ok then
                 for _, obj in ipairs(list) do
-                    if obj:IsA("Tool") and MatchesAnyKey(obj.Name, keys) then
-                        return obj
-                    end
+                    if obj:IsA("Tool") and MatchesAnyKey(obj.Name, keys) then return obj end
                 end
             end
         end
@@ -360,9 +344,7 @@ local function FindPhysicalTemplate(keys)
             for _, obj in ipairs(list) do
                 if obj and obj.Parent and obj ~= Player.Character then
                     if (obj:IsA("Model") or obj:IsA("BasePart")) and not obj:IsDescendantOf(Player.Character) then
-                        if MatchesAnyKey(obj.Name, keys) and IsSmallItem(obj) then
-                            return obj
-                        end
+                        if MatchesAnyKey(obj.Name, keys) and IsSmallItem(obj) then return obj end
                     end
                 end
             end
@@ -400,27 +382,18 @@ local function AddItemToSackSmart(displayName, count)
             if schema then
                 for k, v in pairs(schema) do item[k] = v end
             else
-                item.ObjectId = objId
-                item.Amount = 1
+                item.ObjectId = objId; item.Amount = 1
             end
-            -- pastikan field ObjectId & Amount terisi
             local hasId, hasAmt = false, false
             for k in pairs(item) do
                 local kl = string.lower(k)
-                if kl:find("id") or kl:find("name") or kl:find("type") then
-                    item[k] = objId; hasId = true
-                elseif kl:find("amount") or kl:find("count") or kl:find("quantity") or kl == "qty" then
-                    item[k] = 1; hasAmt = true
-                end
+                if kl:find("id") or kl:find("name") or kl:find("type") then item[k] = objId; hasId = true
+                elseif kl:find("amount") or kl:find("count") or kl:find("quantity") or kl == "qty" then item[k] = 1; hasAmt = true end
             end
             if not hasId then item.ObjectId = objId end
             if not hasAmt then item.Amount = 1 end
-
-            if isArray then
-                table.insert(sack.contents, item)
-            else
-                sack.contents[tostring(objId) .. "_" .. tostring(os.clock()) .. "_" .. i] = item
-            end
+            if isArray then table.insert(sack.contents, item)
+            else sack.contents[tostring(objId) .. "_" .. tostring(os.clock()) .. "_" .. i] = item end
             added += 1
         end
         pcall(function() ECS.world:set(eChar, comps.Sack, sack) end)
@@ -433,12 +406,9 @@ local function EnsurePromptOnItem(obj, displayName)
     local existing = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
     if existing then return end
     local prompt = Instance.new("ProximityPrompt")
-    prompt.ObjectText = displayName
-    prompt.ActionText = "Ambil"
-    prompt.HoldDuration = 0
-    prompt.MaxActivationDistance = 12
-    prompt.RequiresLineOfSight = false
-    prompt.Parent = obj
+    prompt.ObjectText = displayName; prompt.ActionText = "Ambil"
+    prompt.HoldDuration = 0; prompt.MaxActivationDistance = 12
+    prompt.RequiresLineOfSight = false; prompt.Parent = obj
 end
 
 local function SpawnPhysicalClones(template, displayName, count)
@@ -447,44 +417,25 @@ local function SpawnPhysicalClones(template, displayName, count)
     local origin = hrp.CFrame
     local placed = 0
     local parentTarget = workspace:FindFirstChild("RuntimeItems") or workspace
-
     local params = RaycastParams.new()
-    params.FilterDescendantsInstances = {char}
-    params.FilterType = Enum.RaycastFilterType.Blacklist
+    params.FilterDescendantsInstances = {char}; params.FilterType = Enum.RaycastFilterType.Blacklist
 
     for i = 1, count do
         local clone
         if pcall(function() clone = template:Clone() end) and clone then
-            -- Susun dalam grid/lingkaran di depan pemain
-            local row = math.floor((i - 1) / 4)
-            local col = (i - 1) % 4
+            local row = math.floor((i - 1) / 4); local col = (i - 1) % 4
             local offset = Vector3.new((col - 1.5) * 2.6, 0, -4 - row * 2.6)
             local basePos = origin.Position + offset
-
-            -- Raycast ke tanah agar tidak melayang
             local hit = workspace:Raycast(basePos + Vector3.new(0, 10, 0), Vector3.new(0, -40, 0), params)
             local groundY = hit and hit.Position.Y or (basePos.Y - 2.5)
-
             local ok, cf, size = pcall(function() return clone:GetBoundingBox() end)
             local halfY = (ok and size) and (size.Y / 2) or 0.75
             local finalCF = CFrame.new(Vector3.new(basePos.X, groundY + halfY + 0.05, basePos.Z))
-
-            if clone:IsA("Model") then
-                pcall(function() clone:PivotTo(finalCF) end)
-            elseif clone:IsA("BasePart") then
-                pcall(function() clone.CFrame = finalCF end)
-            end
-
-            -- Jangan melayang, tapi juga jangan lempar pemain
+            if clone:IsA("Model") then pcall(function() clone:PivotTo(finalCF) end)
+            elseif clone:IsA("BasePart") then pcall(function() clone.CFrame = finalCF end) end
             for _, part in ipairs(clone:GetDescendants()) do
-                if part:IsA("BasePart") then
-                    pcall(function()
-                        part.Anchored = true
-                        part.CanCollide = false
-                    end)
-                end
+                if part:IsA("BasePart") then pcall(function() part.Anchored = true; part.CanCollide = false end) end
             end
-
             EnsurePromptOnItem(clone, displayName)
             pcall(function() clone:SetAttribute("DRXDupe", true) end)
             pcall(function() clone.Parent = parentTarget end)
@@ -501,9 +452,7 @@ local function SpawnFallbackPhysical(displayName, count)
     local placed = 0
     local parentTarget = workspace:FindFirstChild("RuntimeItems") or workspace
     local params = RaycastParams.new()
-    params.FilterDescendantsInstances = {char}
-    params.FilterType = Enum.RaycastFilterType.Blacklist
-
+    params.FilterDescendantsInstances = {char}; params.FilterType = Enum.RaycastFilterType.Blacklist
     local color = Color3.fromRGB(180, 120, 60)
     local low = string.lower(displayName)
     if low:find("snake") then color = Color3.fromRGB(80, 220, 140)
@@ -511,23 +460,17 @@ local function SpawnFallbackPhysical(displayName, count)
     elseif low:find("coal") then color = Color3.fromRGB(40, 40, 40)
     elseif low:find("gold") then color = Color3.fromRGB(255, 215, 0)
     elseif low:find("dynamite") then color = Color3.fromRGB(200, 50, 50) end
-
     for i = 1, count do
-        local row = math.floor((i - 1) / 4)
-        local col = (i - 1) % 4
+        local row = math.floor((i - 1) / 4); local col = (i - 1) % 4
         local offset = Vector3.new((col - 1.5) * 2.6, 0, -4 - row * 2.6)
         local basePos = origin.Position + offset
         local hit = workspace:Raycast(basePos + Vector3.new(0, 10, 0), Vector3.new(0, -40, 0), params)
         local groundY = hit and hit.Position.Y or (basePos.Y - 2.5)
-
         local part = Instance.new("Part")
-        part.Name = displayName
-        part.Size = Vector3.new(1.4, 1.4, 1.4)
+        part.Name = displayName; part.Size = Vector3.new(1.4, 1.4, 1.4)
         part.Position = Vector3.new(basePos.X, groundY + 0.75, basePos.Z)
-        part.Anchored = true
-        part.CanCollide = false
-        part.Color = color
-        part.Material = Enum.Material.SmoothPlastic
+        part.Anchored = true; part.CanCollide = false
+        part.Color = color; part.Material = Enum.Material.SmoothPlastic
         part:SetAttribute("DRXDupe", true)
         part:SetAttribute("ObjectId", ItemSackMap[low] or low)
         EnsurePromptOnItem(part, displayName)
@@ -537,14 +480,15 @@ local function SpawnFallbackPhysical(displayName, count)
     return placed
 end
 
+-- ============================================
+-- FUNGSI UTAMA: SPAWN + FORCE TO SACK + DRAG
+-- ============================================
 local function SpawnItemSmart(displayName, count)
     count = count or 5
     local keys = ItemSearchKeys[string.lower(displayName)] or {string.lower(displayName)}
-    local toolsAdded = 0
-    local physicalAdded = 0
-    local sackAdded = 0
+    local toolsAdded = 0; local physicalAdded = 0; local sackAdded = 0
 
-    -- 1. Clone Tool ke Backpack (Kantong) agar bisa dipakai / di-drop / dijual
+    -- 1. Clone Tool ke Backpack
     local toolTpl = FindToolTemplate(keys)
     if toolTpl then
         local bp = Player:FindFirstChild("Backpack") or Player.Character
@@ -552,28 +496,32 @@ local function SpawnItemSmart(displayName, count)
             for i = 1, count do
                 local clone
                 if pcall(function() clone = toolTpl:Clone() end) and clone then
-                    pcall(function()
-                        if clone:IsA("Tool") and clone:FindFirstChild("CanBeDropped") == nil then
-                            -- attribute opsional; Tool punya properti CanBeDropped di beberapa game
-                        end
-                        clone.Parent = bp
-                    end)
+                    pcall(function() clone.Parent = bp end)
                     toolsAdded += 1
                 end
             end
         end
     end
 
-    -- 2. Clone fisik kecil ke lantai depan pemain
+    -- 2. Clone fisik ke lantai depan
     local physTpl = FindPhysicalTemplate(keys)
-    if physTpl then
-        physicalAdded = SpawnPhysicalClones(physTpl, displayName, count)
-    else
-        physicalAdded = SpawnFallbackPhysical(displayName, count)
-    end
+    if physTpl then physicalAdded = SpawnPhysicalClones(physTpl, displayName, count)
+    else physicalAdded = SpawnFallbackPhysical(displayName, count) end
 
     -- 3. Tambahkan ke ECS Sack
     sackAdded = AddItemToSackSmart(displayName, count)
+
+    -- 4. Coba panggil remote Drag untuk item fisik
+    task.spawn(function()
+        task.wait(0.2)
+        if DragRemote then
+            for _, obj in ipairs(workspace:GetDescendants()) do
+                if obj:GetAttribute("DRXDupe") then
+                    pcall(function() DragRemote:FireServer(obj) end)
+                end
+            end
+        end
+    end)
 
     if toolsAdded + physicalAdded + sackAdded > 0 then
         Notify("📦 " .. displayName .. " → Kantong:" .. toolsAdded .. " Fisik:" .. physicalAdded .. " Sack:" .. sackAdded)
@@ -583,11 +531,10 @@ local function SpawnItemSmart(displayName, count)
     return toolsAdded, physicalAdded, sackAdded
 end
 
--- Forward declaration untuk dipakai di SunShield
 local SpawnDupeInFront = SpawnItemSmart
 
 -- ============================================
--- AUTO USE HEAL ITEM (Snake Oil / Bandage)
+-- AUTO USE HEAL ITEM
 -- ============================================
 local function AutoUseHealItem()
     local char, _, hum = GetChar()
@@ -598,12 +545,8 @@ local function AutoUseHealItem()
                 if item:IsA("Tool") then
                     local nm = string.lower(item.Name)
                     if nm:find("snake") or nm:find("bandage") or nm:find("medkit") or nm:find("blood") then
-                        if item.Parent ~= char then
-                            pcall(function() hum:EquipTool(item) end)
-                            task.wait(0.04)
-                        end
-                        pcall(function() item:Activate() end)
-                        task.wait(0.06)
+                        if item.Parent ~= char then pcall(function() hum:EquipTool(item) end); task.wait(0.04) end
+                        pcall(function() item:Activate() end); task.wait(0.06)
                         return true
                     end
                 end
@@ -614,7 +557,7 @@ local function AutoUseHealItem()
 end
 
 -- ============================================
--- 1. SUN SHIELD VAMPIR + SPAWN SNAKE OIL & BANDAGE
+-- 1. SUN SHIELD VAMPIR
 -- ============================================
 local function ApplySunProtectionToChar()
     local char, hrp, hum = GetChar()
@@ -629,27 +572,18 @@ local function StartSunShield()
     if Backend.sunOn then return true end
     Backend.sunOn = true
     ApplySunProtectionToChar()
-
     if not Backend.sunCharConn then
         Backend.sunCharConn = Player.CharacterAdded:Connect(function()
             task.wait(0.8)
             if Backend.sunOn then ApplySunProtectionToChar() end
         end)
     end
-
     Backend.sunThread = task.spawn(function()
         while Backend.sunOn do
             local char, hrp, hum = GetChar()
             if char and hum and hum.Health > 0 then
-                -- Protect dari sun damage: heal instan
-                if hum.Health < hum.MaxHealth then
-                    pcall(function() hum.Health = hum.MaxHealth end)
-                end
-                -- Auto minum Snake Oil / Bandage saat drop
-                if hum.Health < hum.MaxHealth * 0.9 then
-                    AutoUseHealItem()
-                end
-                -- Pastikan state Dead tetap off
+                if hum.Health < hum.MaxHealth then pcall(function() hum.Health = hum.MaxHealth end) end
+                if hum.Health < hum.MaxHealth * 0.9 then AutoUseHealItem() end
                 pcall(function()
                     if hum:GetState() == Enum.HumanoidStateType.Dead then
                         hum:ChangeState(Enum.HumanoidStateType.Running)
@@ -659,15 +593,12 @@ local function StartSunShield()
             RunService.Heartbeat:Wait()
         end
     end)
-
-    -- Spawn 5 Snake Oil & 5 Bandage ke Kantong + fisik depan (definisi sudah di atas)
     task.spawn(function()
         task.wait(0.25)
         SpawnItemSmart("Snake Oil", 5)
         task.wait(0.15)
         SpawnItemSmart("Bandage", 5)
     end)
-
     Notify("🛡️ Sun Shield ON — kebal matahari + spawn Snake Oil & Bandage!")
     return true
 end
@@ -676,9 +607,7 @@ local function StopSunShield()
     Backend.sunOn = false
     if Backend.sunThread then pcall(task.cancel, Backend.sunThread); Backend.sunThread = nil end
     local _, _, hum = GetChar()
-    if hum then
-        pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Dead, true) end)
-    end
+    if hum then pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Dead, true) end) end
     Notify("🛡️ Sun Shield OFF")
 end
 
@@ -697,19 +626,13 @@ local TeleportGroups = {
 local function SafeTeleportTo(pos)
     local char, hrp = GetChar()
     if not char or not hrp then return false end
-    hrp.Anchored = true
-    hrp.CFrame = CFrame.new(pos + Vector3.new(0, 4, 0))
-    hrp.Velocity = Vector3.zero
-    hrp.RotVelocity = Vector3.zero
+    hrp.Anchored = true; hrp.CFrame = CFrame.new(pos + Vector3.new(0, 4, 0))
+    hrp.Velocity = Vector3.zero; hrp.RotVelocity = Vector3.zero
     if hrp.AssemblyLinearVelocity then hrp.AssemblyLinearVelocity = Vector3.zero end
     local t0 = os.clock()
     while os.clock() - t0 < 0.25 do
         local _, r = GetChar()
-        if r then
-            r.CFrame = CFrame.new(pos + Vector3.new(0, 4, 0))
-            r.Velocity = Vector3.zero
-            r.RotVelocity = Vector3.zero
-        end
+        if r then r.CFrame = CFrame.new(pos + Vector3.new(0, 4, 0)); r.Velocity = Vector3.zero; r.RotVelocity = Vector3.zero end
         RunService.Heartbeat:Wait()
     end
     hrp.Anchored = false
@@ -728,20 +651,15 @@ local function FindNearestInGroup(group)
         if ok then
             for _, obj in ipairs(list) do
                 if obj and obj.Parent and obj ~= char and (obj:IsA("Model") or obj:IsA("BasePart")) then
-                    if IsSmallItem(obj) or true then
-                        local nm = type(obj.Name) == "string" and string.lower(obj.Name) or ""
-                        for _, kw in ipairs(group.keys) do
-                            if nm:find(kw, 1, true) then
-                                local pos = GetObjPos(obj)
-                                if pos then
-                                    local d = (pos - hrp.Position).Magnitude
-                                    if d < bestDist then
-                                        bestDist = d
-                                        best = { obj = obj, pos = pos, label = group.label }
-                                    end
-                                end
-                                break
+                    local nm = type(obj.Name) == "string" and string.lower(obj.Name) or ""
+                    for _, kw in ipairs(group.keys) do
+                        if nm:find(kw, 1, true) then
+                            local pos = GetObjPos(obj)
+                            if pos then
+                                local d = (pos - hrp.Position).Magnitude
+                                if d < bestDist then bestDist = d; best = { obj = obj, pos = pos, label = group.label } end
                             end
+                            break
                         end
                     end
                 end
@@ -764,9 +682,7 @@ local function StartTeleportLoop()
                     local res = FindNearestInGroup(TeleportGroups[idx])
                     if res then found = res; Backend.tpIndex = idx; break end
                 end
-                if found then
-                    SafeTeleportTo(found.pos)
-                    Notify("🎯 TP ke " .. found.label)
+                if found then SafeTeleportTo(found.pos); Notify("🎯 TP ke " .. found.label)
                 else
                     Backend.stepZ = Backend.stepZ or 30000
                     if Backend.stepZ < -80000 then Backend.stepZ = 30000 end
@@ -786,7 +702,7 @@ local function StopTeleportLoop()
 end
 
 -- ============================================
--- 3. KERETA CEPAT 200 KM/JAM
+-- 3. KERETA CEPAT
 -- ============================================
 local function ApplyTrainSpeedForce()
     local targetSpeed = 200
@@ -794,34 +710,25 @@ local function ApplyTrainSpeedForce()
     for _, obj in ipairs(workspace:GetDescendants()) do
         if obj:IsA("VehicleSeat") then
             pcall(function()
-                obj.MaxSpeed = targetSpeed
-                obj.Torque = math.huge
-                obj.ThrottleFloat = 1
-                obj.SteerFloat = 0
+                obj.MaxSpeed = targetSpeed; obj.Torque = math.huge
+                obj.ThrottleFloat = 1; obj.SteerFloat = 0
             end)
             applied += 1
         elseif obj:IsA("NumberValue") or obj:IsA("IntValue") then
             local nm = string.lower(obj.Name)
-            if nm:find("speed") or nm:find("velocity") then
-                pcall(function() obj.Value = targetSpeed end)
-            end
+            if nm:find("speed") or nm:find("velocity") then pcall(function() obj.Value = targetSpeed end) end
         end
     end
-
     for _, obj in ipairs(workspace:GetChildren()) do
         if obj:IsA("Model") then
             local nm = string.lower(obj.Name)
             local isTrain = nm:find("train") or nm:find("kereta") or nm:find("locomotive") or nm:find("engine")
-            if not isTrain then
-                if obj:FindFirstChildWhichIsA("VehicleSeat", true) then isTrain = true end
-            end
+            if not isTrain and obj:FindFirstChildWhichIsA("VehicleSeat", true) then isTrain = true end
             if isTrain then
                 pcall(function()
-                    obj:SetAttribute("MaxSpeed", targetSpeed)
-                    obj:SetAttribute("Speed", targetSpeed)
+                    obj:SetAttribute("MaxSpeed", targetSpeed); obj:SetAttribute("Speed", targetSpeed)
                     obj:SetAttribute("TrainSpeed", targetSpeed)
                 end)
-                -- Cari PrimaryPart atau part terbesar
                 local mainPart = obj.PrimaryPart
                 if not mainPart then
                     local bestSize = 0
@@ -833,24 +740,18 @@ local function ApplyTrainSpeedForce()
                     end
                 end
                 if mainPart then
-                    -- Hapus BodyVelocity lama
                     for _, ch in ipairs(mainPart:GetChildren()) do
                         if ch:IsA("BodyVelocity") and ch.Name == "DRX_TrainSpeed" then ch:Destroy() end
                     end
                     local bv = Instance.new("BodyVelocity")
-                    bv.Name = "DRX_TrainSpeed"
-                    bv.MaxForce = Vector3.new(1e7, 0, 1e7)
-                    -- Arah rel: pakai kecepatan saat ini, atau -Z lokal kereta
+                    bv.Name = "DRX_TrainSpeed"; bv.MaxForce = Vector3.new(1e7, 0, 1e7)
                     local dir = Vector3.new(0, 0, -1)
-                    if mainPart.AssemblyLinearVelocity.Magnitude > 2 then
-                        dir = mainPart.AssemblyLinearVelocity.Unit
+                    if mainPart.AssemblyLinearVelocity.Magnitude > 2 then dir = mainPart.AssemblyLinearVelocity.Unit
                     else
                         dir = -mainPart.CFrame.ZVector
                         if dir.Magnitude < 0.1 then dir = Vector3.new(0, 0, -1) end
                     end
-                    bv.Velocity = dir * targetSpeed
-                    bv.P = 1e5
-                    bv.Parent = mainPart
+                    bv.Velocity = dir * targetSpeed; bv.P = 1e5; bv.Parent = mainPart
                     applied += 1
                 end
             end
@@ -861,13 +762,9 @@ end
 
 local function StartTrainSpeed()
     if Backend.trainOn then return true end
-    Backend.trainOn = true
-    ApplyTrainSpeedForce()
+    Backend.trainOn = true; ApplyTrainSpeedForce()
     Backend.trainThread = task.spawn(function()
-        while Backend.trainOn do
-            pcall(ApplyTrainSpeedForce)
-            task.wait(0.35)
-        end
+        while Backend.trainOn do pcall(ApplyTrainSpeedForce); task.wait(0.35) end
     end)
     Notify("🚂 Kereta Cepat ON (200 km/jam)")
     return true
@@ -884,7 +781,7 @@ local function StopTrainSpeed()
 end
 
 -- ============================================
--- 4. KAMERA KETIGA (FIXED)
+-- 4. KAMERA KETIGA
 -- ============================================
 local function ApplyCameraThirdPerson()
     local char, hrp, hum = GetChar()
@@ -892,8 +789,7 @@ local function ApplyCameraThirdPerson()
     if not cam then return end
     pcall(function()
         Player.CameraMode = Enum.CameraMode.Classic
-        Player.CameraMinZoomDistance = 10
-        Player.CameraMaxZoomDistance = 25
+        Player.CameraMinZoomDistance = 10; Player.CameraMaxZoomDistance = 25
         Player.DevEnableMouseLock = true
         cam.CameraType = Enum.CameraType.Custom
         if hum then cam.CameraSubject = hum end
@@ -902,8 +798,7 @@ end
 
 local function ToggleCamLock(stateOn)
     if stateOn then
-        Backend.camOn = true
-        ApplyCameraThirdPerson()
+        Backend.camOn = true; ApplyCameraThirdPerson()
         if not Backend.camConn then
             Backend.camConn = RunService.RenderStepped:Connect(function()
                 if Backend.camOn then ApplyCameraThirdPerson() end
@@ -914,8 +809,7 @@ local function ToggleCamLock(stateOn)
         Backend.camOn = false
         if Backend.camConn then pcall(function() Backend.camConn:Disconnect() end); Backend.camConn = nil end
         pcall(function()
-            Player.CameraMinZoomDistance = 0.5
-            Player.CameraMaxZoomDistance = 20
+            Player.CameraMinZoomDistance = 0.5; Player.CameraMaxZoomDistance = 20
         end)
         Notify("🎥 Kamera Ketiga OFF")
     end
@@ -923,14 +817,13 @@ local function ToggleCamLock(stateOn)
 end
 
 -- ============================================
--- 5. AIMLOCK KEPALA (TIDAK FREEZE LAYAR)
+-- 5. AIMLOCK
 -- ============================================
 local function CreateCrosshair()
     if Backend.aimGui and Backend.aimGui.Parent then return end
     local gui = Make("ScreenGui", { Name = "DRX_AimCrosshair", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 120 }, PlayerGui)
     local dot = Make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(6, 6), BackgroundColor3 = rgb(255, 60, 60), BorderSizePixel = 0, ZIndex = 200 }, gui)
-    Corner(dot, 3)
-    Make("UIStroke", { Thickness = 1.5, Color = rgb(255, 255, 255) }, dot)
+    Corner(dot, 3); Make("UIStroke", { Thickness = 1.5, Color = rgb(255, 255, 255) }, dot)
     Backend.aimGui = gui
 end
 
@@ -941,16 +834,11 @@ local function FindNearestEnemyHead(maxDist)
     for _, obj in ipairs(workspace:GetDescendants()) do
         if obj ~= char and obj:IsA("Model") and not obj:IsDescendantOf(char) then
             local hum = obj:FindFirstChildOfClass("Humanoid")
-            if hum and hum.Health > 0 then
-                if Players:GetPlayerFromCharacter(obj) ~= Player then
-                    local head = obj:FindFirstChild("Head") or obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart
-                    if head then
-                        local d = (head.Position - hrp.Position).Magnitude
-                        if d < bestDist then
-                            bestDist = d
-                            best = { model = obj, part = head, hum = hum }
-                        end
-                    end
+            if hum and hum.Health > 0 and Players:GetPlayerFromCharacter(obj) ~= Player then
+                local head = obj:FindFirstChild("Head") or obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart
+                if head then
+                    local d = (head.Position - hrp.Position).Magnitude
+                    if d < bestDist then bestDist = d; best = { model = obj, part = head, hum = hum } end
                 end
             end
         end
@@ -960,32 +848,21 @@ end
 
 local function StartAimLock()
     if Backend.aimOn then return true end
-    Backend.aimOn = true
-    CreateCrosshair()
-
-    -- Bind setelah Camera update; jangan pernah set CameraType Scriptable permanen
+    Backend.aimOn = true; CreateCrosshair()
     RunService:BindToRenderStep("DRX_Aimlock", Enum.RenderPriority.Camera.Value + 1, function()
         if not Backend.aimOn then return end
         local cam = workspace.CurrentCamera
         local char, hrp = GetChar()
         if not cam or not char or not hrp then return end
-
         local target = FindNearestEnemyHead(350)
         if target and target.part then
-            -- Hanya override CFrame saat ada musuh; CameraType tetap Custom agar tidak beku
-            local camPos = cam.CFrame.Position
-            local targetPos = target.part.Position
+            local camPos = cam.CFrame.Position; local targetPos = target.part.Position
             local desired = CFrame.lookAt(camPos, targetPos)
             cam.CFrame = cam.CFrame:Lerp(desired, 0.45)
-
-            -- Hadapkan karakter ke arah musuh
             local lookPos = Vector3.new(targetPos.X, hrp.Position.Y, targetPos.Z)
-            pcall(function()
-                hrp.CFrame = CFrame.lookAt(hrp.Position, lookPos)
-            end)
+            pcall(function() hrp.CFrame = CFrame.lookAt(hrp.Position, lookPos) end)
         end
     end)
-
     Notify("🎯 Aimlock ON (kunci kepala musuh)")
     return true
 end
@@ -1077,19 +954,14 @@ local function HandleToggle(key, stateOn)
     elseif key == "AimLock" then
         if stateOn then return StartAimLock() else StopAimLock(); return true end
     elseif key == "Farm" then
-        Notify("ℹ️ Auto obligasi tidak difokuskan.")
-        return false
+        Notify("ℹ️ Auto obligasi tidak difokuskan."); return false
     end
     return true
 end
 
 local function CleanupBackend()
-    StopSunShield()
-    StopTeleportLoop()
-    StopAutoWin()
-    StopAutoCoin()
-    StopTrainSpeed()
-    StopAimLock()
+    StopSunShield(); StopTeleportLoop(); StopAutoWin(); StopAutoCoin()
+    StopTrainSpeed(); StopAimLock()
     if Backend.camOn then ToggleCamLock(false) end
 end
 
@@ -1098,8 +970,7 @@ end
 --========================================================
 local function Card(height, order)
     local c = Make("Frame", { Size = UDim2.new(1, 0, 0, height), BorderSizePixel = 0, LayoutOrder = order or 0 }, PageScroll)
-    Bind(c, "BackgroundColor3", "Panel")
-    Corner(c); Stroke(c)
+    Bind(c, "BackgroundColor3", "Panel"); Corner(c); Stroke(c)
     return c
 end
 
@@ -1157,22 +1028,15 @@ end
 
 function Pages.MainMenu()
     Heading(T("MainTitle"), T("MainDesc"))
-    ToggleCard("Farm", 1)
-    ToggleCard("Win", 2)
-    ToggleCard("Coin", 3)
-    ToggleCard("Teleport", 4)
-    ToggleCard("SunShield", 5)
-    ToggleCard("TrainSpeed", 6)
-    ToggleCard("CamLock", 7)
-    ToggleCard("AimLock", 8)
+    ToggleCard("Farm", 1); ToggleCard("Win", 2); ToggleCard("Coin", 3)
+    ToggleCard("Teleport", 4); ToggleCard("SunShield", 5); ToggleCard("TrainSpeed", 6)
+    ToggleCard("CamLock", 7); ToggleCard("AimLock", 8)
 end
 
 function Pages.BringItem()
     Heading(T("BringTitle"), T("BringDesc"))
     local search = Make("TextBox", { Size = UDim2.new(1, 0, 0, 38), PlaceholderText = "🔍 " .. T("Search"), Text = "", TextSize = 12, Font = Enum.Font.Gotham, ClearTextOnFocus = false, LayoutOrder = 0 }, PageScroll)
-    Bind(search, "BackgroundColor3", "Panel2")
-    Bind(search, "TextColor3", "Text")
-    Bind(search, "PlaceholderColor3", "Muted")
+    Bind(search, "BackgroundColor3", "Panel2"); Bind(search, "TextColor3", "Text"); Bind(search, "PlaceholderColor3", "Muted")
     Corner(search, 10); Stroke(search)
     local rows = {}
     for i, item in ipairs(Items) do
@@ -1181,10 +1045,7 @@ function Pages.BringItem()
         Label(c, item[2], 12, UDim2.new(0, 46, 0, 0), UDim2.new(1, -130, 1, 0), Enum.Font.GothamBold)
         local bring = Button(c, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(70, 32), Text = "BRING", TextSize = 11 })
         Bind(bring, "BackgroundColor3", "Accent")
-        bring.Activated:Connect(function()
-            Lightning()
-            SpawnItemSmart(item[2], 10)
-        end)
+        bring.Activated:Connect(function() Lightning(); SpawnItemSmart(item[2], 10) end)
         rows[c] = string.lower(item[2])
     end
     local empty = Label(PageScroll, T("NotFound"), 12, UDim2.new(), UDim2.new(1, 0, 0, 34), nil, "Muted")
@@ -1251,8 +1112,7 @@ for i, key in ipairs({"Information", "MainMenu", "BringItem", "Setting"}) do
 end
 
 local Logo = Make("TextButton", { Size = UDim2.fromOffset(136, 48), Position = UDim2.new(0.72, 0, 0.45, 0), Text = "🐎⚡ DRX HUB", TextSize = 15, Font = Enum.Font.GothamBlack, AutoButtonColor = false, Visible = false, ZIndex = 50 }, Gui)
-Bind(Logo, "BackgroundColor3", "Panel")
-Bind(Logo, "TextColor3", "Text")
+Bind(Logo, "BackgroundColor3", "Panel"); Bind(Logo, "TextColor3", "Text")
 Corner(Logo, 14)
 local LogoStroke = Stroke(Logo, "Accent", 2)
 TweenService:Create(LogoStroke, TweenInfo.new(0.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {Transparency = 0.7, Thickness = 4}):Play()
@@ -1320,42 +1180,29 @@ if workspace.CurrentCamera then
     table.insert(Connections, workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(UpdateResponsive))
 end
 
-UpdateResponsive()
-RefreshNavigation()
-RenderPage()
+UpdateResponsive(); RefreshNavigation(); RenderPage()
 
 local Splash = Make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(250, 150), BorderSizePixel = 0 }, Gui)
-Bind(Splash, "BackgroundColor3", "Background")
-Corner(Splash, 18)
-Stroke(Splash, "Accent", 2)
-
+Bind(Splash, "BackgroundColor3", "Background"); Corner(Splash, 18); Stroke(Splash, "Accent", 2)
 local Runner = Label(Splash, "🐎", 40, UDim2.new(0, 15, 0, 14), UDim2.fromOffset(50, 50))
 local title = Label(Splash, "⚡ DRX HUB ⚡", 22, UDim2.new(0, 0, 0, 70), UDim2.new(1, 0, 0, 30), Enum.Font.GothamBlack)
 title.TextXAlignment = Enum.TextXAlignment.Center
 local loading = Label(Splash, T("Loading"), 10, UDim2.new(0, 0, 0, 102), UDim2.new(1, 0, 0, 18), nil, "Muted")
 loading.TextXAlignment = Enum.TextXAlignment.Center
-
 local bar = Make("Frame", {Position = UDim2.new(0, 20, 1, -20), Size = UDim2.new(1, -40, 0, 6), BorderSizePixel = 0}, Splash)
-Bind(bar, "BackgroundColor3", "Panel2")
-Corner(bar, 3)
+Bind(bar, "BackgroundColor3", "Panel2"); Corner(bar, 3)
 local fill = Make("Frame", {Size = UDim2.fromScale(0, 1), BorderSizePixel = 0}, bar)
-Bind(fill, "BackgroundColor3", "Accent")
-Corner(fill, 3)
-
+Bind(fill, "BackgroundColor3", "Accent"); Corner(fill, 3)
 Tween(Runner, 1.6, {Position = UDim2.new(1, -65, 0, 14)}, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
 Tween(fill, 1.6, {Size = UDim2.fromScale(1, 1)}, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
-
 task.delay(1.8, function()
     if not Gui.Parent then return end
-    Splash:Destroy()
-    OpenMain()
+    Splash:Destroy(); OpenMain()
 end)
-
 task.spawn(function()
     while Gui.Parent do
         task.wait(math.random(6, 10))
         if Gui.Parent then Lightning() end
     end
 end)
-
 print("DRX HUB V" .. CONFIG.Version .. " FINAL loaded.")
